@@ -6,7 +6,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/leonid6372/file-service/internal/app"
+	"github.com/leonid6372/docs-service/internal/app"
 )
 
 func main() {

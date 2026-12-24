@@ -1,1 +1,72 @@
 package config
+
+import (
+	"fmt"
+	"log"
+	"time"
+
+	"github.com/ilyakaznacheev/cleanenv"
+)
+
+type Config struct {
+	App        *App        `yaml:"app"`
+	HTTPServer *HTTPServer `yaml:"http_server"`
+	Postgres   *Postgres   `yaml:"postgres"`
+	MinIO      *MinIO      `yaml:"minio"`
+	Kafka      *Kafka      `yaml:"kafka"`
+}
+
+type App struct {
+	AdminToken string `yaml:"admin_token"`
+	CacheSize  int    `yaml:"cache_size"`
+}
+
+type HTTPServer struct {
+	Host string `yaml:"host"`
+	Port int    `yaml:"port"`
+}
+
+type Postgres struct {
+	Host        string        `yaml:"host"`
+	Port        int           `yaml:"port"`
+	Schema      string        `yaml:"schema"`
+	Username    string        `yaml:"username"`
+	Password    string        `yaml:"password"`
+	Database    string        `yaml:"database"`
+	Timeout     time.Duration `yaml:"timeout"`
+	Attempts    int           `yaml:"attempts"`
+	MaxIdleTime time.Duration `yaml:"maxidletime"`
+}
+
+func (c *Config) GetPostgresURL() string {
+	return fmt.Sprintf("postgres://%s:%s@%s:%d/%s?sslmode=disable",
+		c.Postgres.Username, c.Postgres.Password, c.Postgres.Host, c.Postgres.Port, c.Postgres.Database)
+}
+
+type MinIO struct {
+	Host      string `yaml:"host"`
+	Port      int    `yaml:"port"`
+	Bucket    string `yaml:"bucket"`
+	AccessKey string `yaml:"access_key"`
+	SecretKey string `yaml:"secret_key"`
+}
+
+type Kafka struct {
+	Host    string   `yaml:"host"`
+	Port    int      `yaml:"port"`
+	GroupID string   `yaml:"group_id"`
+	Topics  []string `yaml:"topics"`
+}
+
+func GetConfig(configPath string) *Config {
+	if configPath == "" {
+		log.Fatal("config path is required")
+	}
+
+	var cfg Config
+	if err := cleanenv.ReadConfig(configPath, &cfg); err != nil {
+		log.Fatal(err.Error())
+	}
+
+	return &cfg
+}
