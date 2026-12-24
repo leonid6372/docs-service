@@ -3,7 +3,6 @@ package config
 import (
 	"fmt"
 	"log"
-	"time"
 
 	"github.com/ilyakaznacheev/cleanenv"
 )
@@ -27,15 +26,15 @@ type HTTPServer struct {
 }
 
 type Postgres struct {
-	Host        string        `yaml:"host"`
-	Port        int           `yaml:"port"`
-	Schema      string        `yaml:"schema"`
-	Username    string        `yaml:"username"`
-	Password    string        `yaml:"password"`
-	Database    string        `yaml:"database"`
-	Timeout     time.Duration `yaml:"timeout"`
-	Attempts    int           `yaml:"attempts"`
-	MaxIdleTime time.Duration `yaml:"maxidletime"`
+	Host                   string `yaml:"host"`
+	Port                   int    `yaml:"port"`
+	Schema                 string `yaml:"schema"`
+	Username               string `yaml:"username"`
+	Password               string `yaml:"password"`
+	Database               string `yaml:"database"`
+	StatementTimeout       string `yaml:"statement_timeout"`                   // in milliseconds
+	LockTimeout            string `yaml:"lock_timeout"`                        // in milliseconds
+	IdleInTxSessionTimeout string `yaml:"idle_in_transaction_session_timeout"` // in milliseconds
 }
 
 func (c *Config) GetPostgresURL() string {

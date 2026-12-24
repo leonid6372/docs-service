@@ -13,9 +13,9 @@ postgres:
   username: admin
   password: 1111
   database: docs-service
-  timeout: 10s
-  attempts: 3
-  maxidletime: 5m
+  statement_timeout: "30000"
+  lock_timeout: "5000"
+  idle_in_transaction_session_timeout: "60000"
 
 minio:
   host: localhost
