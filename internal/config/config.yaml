@@ -1,0 +1,29 @@
+app:
+  admin_token:
+
+http_server:
+  batch_size: 1000
+  workers_count: 5
+  task_timeout: 30s
+
+cache:
+  size: 15
+
+postgres:
+  host: localhost
+  port: 5432
+  schema: public
+  username: admin
+  password: 1111
+  database: notification-processor
+
+minio:
+  retry_count: 3
+  min_delay: 2s
+
+kafka:
+  host: localhost
+  port: 9092
+  topic: notifications
+  group_id: notification-service
+  batch_size: 100
