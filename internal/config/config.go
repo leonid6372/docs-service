@@ -16,8 +16,10 @@ type Config struct {
 }
 
 type App struct {
-	AdminToken string `yaml:"admin_token"`
-	CacheSize  int    `yaml:"cache_size"`
+	AdminToken   string `yaml:"admin_token"`
+	PasswordSalt string `yaml:"password_salt"`
+	TokenTTL     int    `yaml:"token_ttl"`
+	CacheSize    int    `yaml:"cache_size"`
 }
 
 type HTTPServer struct {

@@ -3,9 +3,9 @@
 
 CREATE TABLE users (
     id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    login         text COLLATE "C" NOT NULL UNIQUE
-                  CHECK (login ~ '^[A-Za-z0-9]{8,}$'),
-    password_hash text NOT NULL CHECK (password_hash <> '')
+    login         text NOT NULL UNIQUE,
+    password_hash text NOT NULL,
+    created_at    timestamptz NOT NULL DEFAULT now()
 );
 
 -- Go checks the registration secret from configuration and validates passwords
@@ -15,28 +15,26 @@ CREATE TABLE sessions (
     token_digest bytea PRIMARY KEY CHECK (octet_length(token_digest) = 32),
     user_id      bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     created_at   timestamptz NOT NULL DEFAULT now(),
-    expires_at   timestamptz NOT NULL CHECK (expires_at > created_at)
+    expires_at   timestamptz NOT NULL
 );
 
-CREATE INDEX sessions_expiry_idx ON sessions (expires_at);
 CREATE INDEX sessions_user_idx ON sessions (user_id);
 
 CREATE TABLE documents (
     id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    owner_id     bigint NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
-    name         text NOT NULL CHECK (btrim(name) <> ''),
-    mime         text NOT NULL CHECK (btrim(mime) <> ''),
+    user_id      bigint NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    name         text NOT NULL,
     is_public    boolean NOT NULL DEFAULT false,
+    is_file      boolean NOT NULL DEFAULT false,
+    mime         text,
+    json_body    jsonb,
     created_at   timestamptz NOT NULL DEFAULT now(),
-    json_body    json,
-    file_bytes   bytea,
-    is_file      boolean GENERATED ALWAYS AS (file_bytes IS NOT NULL) STORED,
-    -- A file may include JSON. SQL NULL means the part was absent.
-    CONSTRAINT documents_have_content CHECK (file_bytes IS NOT NULL OR json_body IS NOT NULL)
+    CONSTRAINT documents_is_json CHECK (is_file IS FALSE AND mime IS NULL AND json_body IS NOT NULL),
+    CONSTRAINT documents_is_file CHECK (is_file IS TRUE AND mime IS NOT NULL AND json_body IS NULL)
 );
 
--- Resolve one owner's ordered page. UUID breaks ties even within one upload batch.
-CREATE INDEX documents_owner_list_idx ON documents (owner_id, name, created_at, id);
+-- Resolve one user's ordered page. UUID breaks ties even within one upload batch.
+CREATE INDEX documents_user_list_idx ON documents (user_id, name, created_at, id);
 
 -- A row grants read access only. Ownership and public access need no rows here.
 CREATE TABLE document_grants (
