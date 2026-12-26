@@ -18,8 +18,6 @@ CREATE TABLE sessions (
     expires_at   timestamptz NOT NULL
 );
 
-CREATE INDEX sessions_user_idx ON sessions (user_id);
-
 CREATE TABLE documents (
     id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id      bigint NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
@@ -49,5 +47,13 @@ CREATE INDEX document_grants_user_idx ON document_grants (user_id, document_id);
 
 -- +goose Down
 -- +goose StatementBegin
+
+DROP INDEX IF EXISTS document_grants_user_idx;
+DROP INDEX IF EXISTS documents_user_list_idx;
+
+DROP TABLE IF EXISTS document_grants;
+DROP TABLE IF EXISTS documents;
+DROP TABLE IF EXISTS sessions;
+DROP TABLE IF EXISTS users;
 
 -- +goose StatementEnd

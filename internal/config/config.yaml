@@ -1,6 +1,5 @@
 app:
   admin_token: token
-  password_salt: salt
   token_ttl: 3600
   cache_size: 20
 
