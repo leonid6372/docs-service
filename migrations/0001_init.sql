@@ -7,11 +7,8 @@ CREATE TABLE users (
     created_at    timestamptz NOT NULL DEFAULT now()
 );
 
--- Go checks the registration secret from configuration and validates passwords
--- before hashing them. Store an encoded, salted password hash in users.
--- Issue independent random bearer tokens. Store only their SHA-256 digests.
 CREATE TABLE sessions (
-    token_digest bytea PRIMARY KEY CHECK (octet_length(token_digest) = 32),
+    token_digest bytea PRIMARY KEY CHECK (octet_length(token_digest) = 32), -- SHA-256 digests
     user_id      bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     created_at   timestamptz NOT NULL DEFAULT now(),
     expires_at   timestamptz NOT NULL
@@ -30,10 +27,8 @@ CREATE TABLE documents (
     CONSTRAINT documents_is_file CHECK (is_file IS TRUE AND mime IS NOT NULL AND json_body IS NULL)
 );
 
--- Resolve one user's ordered page. UUID breaks ties even within one upload batch.
-CREATE INDEX documents_user_list_idx ON documents (user_id, name, created_at, id);
+CREATE INDEX documents_user_list_idx ON documents (user_id, name, created_at, id); -- id to sort in case when created_at values are equal.
 
--- A row grants read access only. Ownership and public access need no rows here.
 CREATE TABLE document_grants (
     document_id uuid NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
     user_id     bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
