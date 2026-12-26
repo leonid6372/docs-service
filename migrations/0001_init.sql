@@ -1,5 +1,4 @@
 -- +goose Up
--- +goose StatementBegin
 
 CREATE TABLE users (
     id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -43,10 +42,7 @@ CREATE TABLE document_grants (
 
 CREATE INDEX document_grants_user_idx ON document_grants (user_id, document_id);
 
--- +goose StatementEnd
-
 -- +goose Down
--- +goose StatementBegin
 
 DROP INDEX IF EXISTS document_grants_user_idx;
 DROP INDEX IF EXISTS documents_user_list_idx;
@@ -55,5 +51,3 @@ DROP TABLE IF EXISTS document_grants;
 DROP TABLE IF EXISTS documents;
 DROP TABLE IF EXISTS sessions;
 DROP TABLE IF EXISTS users;
-
--- +goose StatementEnd
