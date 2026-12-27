@@ -1,14 +1,42 @@
 package middlewares
 
 import (
+	"errors"
+
 	"github.com/labstack/echo/v4"
 
+	"github.com/leonid6372/docs-service/internal/domains/apperrs"
 	"github.com/leonid6372/docs-service/internal/domains/sessions"
+	"github.com/leonid6372/docs-service/internal/http/requests"
+	"github.com/leonid6372/docs-service/internal/http/responses"
+	"github.com/leonid6372/docs-service/internal/repositories/postgres"
 )
 
-func Auth(service *sessions.Service) echo.MiddlewareFunc {
+func Auth(sessions *sessions.Service) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
+			ctx := c.Request().Context()
+			req := new(requests.TokenRequest)
+
+			if err := c.Bind(req); err != nil {
+				return responses.ErrorFrom(c, apperrs.ErrRequestValidation)
+			}
+
+			if err := c.Validate(req); err != nil {
+				return responses.ErrorFrom(c, apperrs.ErrRequestValidation)
+			}
+
+			isExpired, err := sessions.IsTokenExpired(ctx, req.Token)
+			if errors.Is(err, postgres.ErrNotFound) {
+				return responses.ErrorFrom(c, apperrs.ErrUnauthorized)
+			}
+			if err != nil {
+				return responses.ErrorFrom(c, apperrs.ErrInternal)
+			}
+
+			if isExpired {
+				return responses.ErrorFrom(c, apperrs.ErrTokenExpired)
+			}
 
 			return next(c)
 		}

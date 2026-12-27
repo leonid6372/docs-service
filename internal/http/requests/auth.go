@@ -6,6 +6,18 @@ import (
 	"github.com/leonid6372/docs-service/pkg/regexp"
 )
 
+type TokenRequest struct {
+	Token string `json:"token"`
+}
+
+func (r *TokenRequest) Validate() error {
+	if r.Token == "" {
+		return fmt.Errorf("empty token")
+	}
+
+	return nil
+}
+
 type RegisterRequest struct {
 	Token    string `json:"token"`
 	Login    string `json:"login"`

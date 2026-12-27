@@ -53,6 +53,31 @@ func generateBase64Token() (string, []byte, error) {
 	return token, digest[:], nil
 }
 
+func (s *Service) IsTokenExpired(ctx context.Context, token string) (bool, error) {
+	digest := digestToken(token)
+
+	sess, err := s.sessionsRepo.GetSessionByDigest(ctx, digest)
+	if err != nil {
+		return false, errs.NewStack(err)
+	}
+
+	if time.Now().UTC().After(sess.ExpiresAt) {
+		return true, nil
+	}
+
+	return false, nil
+}
+
+func (s *Service) Logout(ctx context.Context, token string) error {
+	digest := digestToken(token)
+
+	if err := s.sessionsRepo.DeleteSessionByDigest(ctx, digest); err != nil {
+		return errs.NewStack(err)
+	}
+
+	return nil
+}
+
 func digestToken(raw string) []byte {
 	sum := sha256.Sum256([]byte(raw))
 	return sum[:]

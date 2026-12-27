@@ -20,6 +20,7 @@ var (
 	ErrLoginDuplicate    = &AppError{code: 40002, text: "login duplicate", httpStatus: 400}
 
 	ErrUnauthorized = &AppError{code: 40101, text: "unauthorized", httpStatus: 401}
+	ErrTokenExpired = &AppError{code: 40102, text: "token expired", httpStatus: 401}
 
 	ErrForbidden = &AppError{code: 40301, text: "forbidden", httpStatus: 403}
 

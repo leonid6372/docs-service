@@ -64,5 +64,12 @@ func (h *Handlers) Login(c echo.Context) error {
 }
 
 func (h *Handlers) Logout(c echo.Context) error {
+	ctx := c.Request().Context()
+	token := c.Param("token")
+
+	if err := h.sessionsService.Logout(ctx, token); err != nil {
+		return responses.ErrorFrom(c, err)
+	}
+
 	return responses.OK(c, nil, nil)
 }

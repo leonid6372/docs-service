@@ -31,6 +31,7 @@ func NewServer(parentCtx context.Context, addr string, sessionsService *sessions
 
 	e.Add(http.MethodPost, "/api/register", h.Register)
 	e.Add(http.MethodPost, "/api/auth", h.Login)
+	e.Add(http.MethodPost, "/auth/:token", h.Logout)
 
 	authRoutes := e.Group("/api")
 	authRoutes.Use(middlewares.Auth(sessionsService))
@@ -43,8 +44,6 @@ func NewServer(parentCtx context.Context, addr string, sessionsService *sessions
 	authRoutes.Add(http.MethodHead, "/docs", h.GetDocumentsListMeta)
 
 	authRoutes.Add(http.MethodDelete, "/docs/:id", h.DeleteDocumentByID)
-
-	authRoutes.Add(http.MethodPost, "/auth/:token", h.Logout)
 
 	return &Server{
 		ctx:  ctx,
