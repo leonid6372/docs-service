@@ -14,6 +14,7 @@ import (
 	"github.com/leonid6372/docs-service/internal/domains/users"
 	"github.com/leonid6372/docs-service/internal/http"
 	"github.com/leonid6372/docs-service/internal/http/handlers"
+	"github.com/leonid6372/docs-service/internal/integrations/kafka"
 	"github.com/leonid6372/docs-service/internal/repositories/postgres"
 	"github.com/leonid6372/docs-service/internal/repositories/s3"
 	"github.com/leonid6372/docs-service/pkg/goosemigrate"
@@ -23,8 +24,11 @@ import (
 )
 
 type App struct {
+	cfg          *config.Config
 	server       *http.Server
 	postgresPool *pgxpool.Pool
+	producer     *kafka.AsyncProducer
+	consumer     *kafka.Consumer
 }
 
 func Initialize(ctx context.Context) *App {
@@ -71,17 +75,30 @@ func Initialize(ctx context.Context) *App {
 
 	documentsStore := s3.NewDocumentsStore(minio)
 
+	kafkaBrokers := []string{fmt.Sprintf("%s:%d", cfg.Kafka.Host, cfg.Kafka.Port)}
+	producer, err := kafka.NewKafkaAsyncProducer(ctx, kafkaBrokers)
+	if err != nil {
+		log.Fatal("kafka producer init failed", zap.Error(err))
+	}
+	consumer, err := kafka.NewKafkaConsumer(ctx, kafkaBrokers, documentsRepo)
+	if err != nil {
+		log.Fatal("kafka consumer init failed", zap.Error(err))
+	}
+
 	usersService := users.NewService(usersRepo)
 	sessionsService := sessions.NewService(cfg.App.AdminToken, cfg.App.TokenTTL, sessionsRepo)
-	documentsService := documents.NewService(documentsRepo, documentsStore)
+	documentsService := documents.NewService(documentsRepo, documentsStore, producer)
 
 	handlers := handlers.NewHandlers(usersService, sessionsService, documentsService)
 
 	server := http.NewServer(ctx, fmt.Sprintf("%s:%d", cfg.HTTPServer.Host, cfg.HTTPServer.Port), sessionsService, handlers)
 
 	return &App{
+		cfg:          cfg,
 		server:       server,
 		postgresPool: postgresPool,
+		producer:     producer,
+		consumer:     consumer,
 	}
 }
 
@@ -91,7 +108,19 @@ func (a *App) Start(ctx context.Context) {
 	if err := a.server.Start(); err != nil {
 		log.Fatal("failed to start http server", zap.Error(err))
 	}
-	log.Info("(1/1) http server started")
+	log.Info("(1/3) http server started")
+
+	go func() {
+		log.Info("(2/3) kafka consumer started")
+		a.consumer.Start(
+			ctx, []string{a.cfg.Kafka.Topic}, kafka.NewHandler(a.consumer.DocumentsRepo),
+		)
+	}()
+
+	go func() {
+		log.Info("(3/3) kafka producer started")
+		a.producer.Start(ctx)
+	}()
 }
 
 func (a *App) Stop() {
@@ -100,8 +129,18 @@ func (a *App) Stop() {
 	if err := a.server.Stop(); err != nil {
 		log.Fatal("failed to stop http server", zap.Error(err))
 	}
-	log.Info("(1/2) http server stopped")
+	log.Info("(1/4) http server stopped")
+
+	if err := a.producer.Stop(); err != nil {
+		log.Error("failed to stop kafka producer", zap.Error(err))
+	}
+	log.Info("(2/4) kafka producer stopped")
+
+	if err := a.consumer.Stop(); err != nil {
+		log.Error("failed to stop kafka consumer", zap.Error(err))
+	}
+	log.Info("(3/4) kafka consumer stopped")
 
 	a.postgresPool.Close()
-	log.Info("(2/2) postgres stopped")
+	log.Info("(4/4) postgres stopped")
 }

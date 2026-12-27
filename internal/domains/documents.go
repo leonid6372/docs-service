@@ -28,6 +28,7 @@ type DocumentsRepo interface {
 	GetDocumentsList(ctx context.Context, login, filterKey, filterValue string, limit int) ([]*Document, error)
 	//GetDocumentsListMeta(ctx context.Context, login, filterKey, filterValue string, limit int) ([]*Document, error)
 	DeleteDocumentByID(ctx context.Context, userID int, documentID uuid.UUID) error
+	CleanUpCacheByDocumentIDs(ctx context.Context, ids []uuid.UUID)
 }
 
 type DocumentsStore interface {

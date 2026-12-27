@@ -53,10 +53,9 @@ type MinIO struct {
 }
 
 type Kafka struct {
-	Host    string   `yaml:"host"`
-	Port    int      `yaml:"port"`
-	GroupID string   `yaml:"group_id"`
-	Topics  []string `yaml:"topics"`
+	Host  string `yaml:"host"`
+	Port  int    `yaml:"port"`
+	Topic string `yaml:"topic"`
 }
 
 func GetConfig(configPath string) *Config {

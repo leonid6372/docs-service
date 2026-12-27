@@ -2,6 +2,7 @@ package middlewares
 
 import (
 	"github.com/labstack/echo/v4"
+
 	"github.com/leonid6372/docs-service/internal/domains/sessions"
 )
 

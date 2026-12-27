@@ -37,3 +37,9 @@ func (r *documentsRepo) GetDocumentsList(ctx context.Context, login, filterKey, 
 func (r *documentsRepo) DeleteDocumentByID(ctx context.Context, userID int, documentID uuid.UUID) error {
 	return nil
 }
+
+func (r *documentsRepo) CleanUpCacheByDocumentIDs(ctx context.Context, ids []uuid.UUID) {
+	for _, id := range ids {
+		r.cache.Delete(id.String())
+	}
+}

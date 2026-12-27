@@ -33,10 +33,12 @@ func NewServer(parentCtx context.Context, addr string, sessionsService *sessions
 	authRoutes.Use(middlewares.Auth(sessionsService))
 
 	authRoutes.Add(http.MethodPost, "/docs", h.CreateDocument)
-	authRoutes.Add(http.MethodGet, "/docs/:id", h.GetDocument)
-	authRoutes.Add(http.MethodHead, "/docs/:id", h.GetDocumentMeta)
+	authRoutes.Add(http.MethodGet, "/docs/:id", h.GetDocumentByID)
+	authRoutes.Add(http.MethodHead, "/docs/:id", h.GetDocumentMetaByID)
+
 	authRoutes.Add(http.MethodGet, "/docs", h.GetDocumentsList)
 	authRoutes.Add(http.MethodHead, "/docs", h.GetDocumentsListMeta)
+
 	authRoutes.Add(http.MethodDelete, "/docs/:id", h.DeleteDocumentByID)
 
 	authRoutes.Add(http.MethodPost, "/auth/:token", h.Logout)
