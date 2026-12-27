@@ -1,9 +1,14 @@
 package postgres
 
 import (
+	"errors"
 	"time"
 
 	"github.com/leonid6372/docs-service/internal/domains"
+)
+
+var (
+	ErrDuplicateLogin = errors.New("duplicate login")
 )
 
 type User struct {

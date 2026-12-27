@@ -1,19 +1,47 @@
 package handlers
 
 import (
+	"errors"
+
 	"github.com/labstack/echo/v4"
 
-	"github.com/leonid6372/docs-service/internal/http/resp"
+	"github.com/leonid6372/docs-service/internal/domains/apperrs"
+	"github.com/leonid6372/docs-service/internal/http/requests"
+	"github.com/leonid6372/docs-service/internal/http/responses"
+	"github.com/leonid6372/docs-service/internal/repositories/postgres"
 )
 
 func (h *Handlers) Register(c echo.Context) error {
-	return resp.OK(c, nil, nil)
+	ctx := c.Request().Context()
+	req := new(requests.RegisterRequest)
+
+	if err := c.Bind(req); err != nil {
+		return responses.ErrorFrom(c, apperrs.ErrRequestValidation)
+	}
+
+	if err := c.Validate(req); err != nil {
+		return responses.ErrorFrom(c, apperrs.ErrRequestValidation)
+	}
+
+	if req.Token != h.sessionsService.AdminToken {
+		return responses.ErrorFrom(c, apperrs.ErrForbidden)
+	}
+
+	if err := h.usersService.CreateNewUser(ctx, req.Login, req.Password); err != nil {
+		if errors.Is(err, postgres.ErrDuplicateLogin) {
+			return responses.ErrorFrom(c, apperrs.ErrLoginDuplicate)
+		}
+
+		return responses.ErrorFrom(c, err)
+	}
+
+	return responses.OK(c, responses.RegisterResponse{Login: req.Login}, nil)
 }
 
 func (h *Handlers) Login(c echo.Context) error {
-	return resp.OK(c, nil, nil)
+	return responses.OK(c, nil, nil)
 }
 
 func (h *Handlers) Logout(c echo.Context) error {
-	return resp.OK(c, nil, nil)
+	return responses.OK(c, nil, nil)
 }

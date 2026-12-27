@@ -11,6 +11,7 @@ import (
 	"github.com/leonid6372/docs-service/internal/domains/sessions"
 	"github.com/leonid6372/docs-service/internal/http/handlers"
 	"github.com/leonid6372/docs-service/internal/http/middlewares"
+	"github.com/leonid6372/docs-service/internal/http/requests"
 	"github.com/leonid6372/docs-service/pkg/errs"
 )
 
@@ -25,6 +26,8 @@ func NewServer(parentCtx context.Context, addr string, sessionsService *sessions
 	ctx := context.WithoutCancel(parentCtx)
 
 	e := echo.New()
+
+	e.Validator = new(requests.Validator)
 
 	e.Add(http.MethodPost, "/api/register", h.Register)
 	e.Add(http.MethodPost, "/api/auth", h.Login)

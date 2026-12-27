@@ -8,7 +8,7 @@ import (
 type User struct {
 	ID           int       `json:"id"`
 	Login        string    `json:"login"`
-	PasswordHash string    `json:"passwordHash"`
+	PasswordHash string    `json:"pswdHash"`
 	CreatedAt    time.Time `json:"createdAt"`
 }
 

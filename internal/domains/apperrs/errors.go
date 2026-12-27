@@ -16,7 +16,10 @@ func (e *AppError) Text() string    { return e.text }
 func (e *AppError) HTTPStatus() int { return e.httpStatus }
 
 var (
-	ErrValidation = &AppError{code: 40001, text: "request validation failed", httpStatus: 400}
-	ErrForbidden  = &AppError{code: 40301, text: "forbidden", httpStatus: 403}
-	ErrNotFound   = &AppError{code: 40401, text: "resource not found", httpStatus: 404}
+	ErrRequestValidation = &AppError{code: 40001, text: "request validation failed", httpStatus: 400}
+	ErrLoginDuplicate    = &AppError{code: 40002, text: "duplicate login", httpStatus: 400}
+	ErrForbidden         = &AppError{code: 40301, text: "forbidden", httpStatus: 403}
+	ErrNotFound          = &AppError{code: 40401, text: "resource not found", httpStatus: 404}
+
+	ErrInternal = &AppError{code: 50001, text: "nezhdanchik", httpStatus: 500}
 )

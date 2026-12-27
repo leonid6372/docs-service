@@ -1,4 +1,4 @@
-package resp
+package responses
 
 import (
 	"net/http"
@@ -6,27 +6,27 @@ import (
 	"github.com/labstack/echo/v4"
 )
 
-type ErrorBody struct {
+type errorBody struct {
 	Code int    `json:"code"`
 	Text string `json:"text"`
 }
 
-type Response struct {
-	Error    *ErrorBody `json:"error,omitempty"`
+type response struct {
+	Error    *errorBody `json:"error,omitempty"`
 	Response any        `json:"response,omitempty"`
 	Data     any        `json:"data,omitempty"`
 }
 
-func OK(c echo.Context, response, data any) error {
-	return c.JSON(http.StatusOK, Response{
-		Response: response,
+func OK(c echo.Context, resp, data any) error {
+	return c.JSON(http.StatusOK, response{
+		Response: resp,
 		Data:     data,
 	})
 }
 
 func Error(c echo.Context, status, code int, text string) error {
-	return c.JSON(status, Response{
-		Error: &ErrorBody{Code: code, Text: text},
+	return c.JSON(status, response{
+		Error: &errorBody{Code: code, Text: text},
 	})
 }
 
