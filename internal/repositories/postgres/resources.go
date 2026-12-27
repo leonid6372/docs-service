@@ -1,0 +1,23 @@
+package postgres
+
+import (
+	"time"
+
+	"github.com/leonid6372/docs-service/internal/domains"
+)
+
+type User struct {
+	ID           int       `db:"id"`
+	Login        string    `db:"login"`
+	PasswordHash string    `db:"password_hash"`
+	CreatedAt    time.Time `db:"created_at"`
+}
+
+func (u *User) ToDomain() *domains.User {
+	return &domains.User{
+		ID:           u.ID,
+		Login:        u.Login,
+		PasswordHash: u.PasswordHash,
+		CreatedAt:    u.CreatedAt,
+	}
+}

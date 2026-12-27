@@ -20,7 +20,9 @@ CREATE TABLE documents (
     name         text NOT NULL,
     is_public    boolean NOT NULL DEFAULT false,
     is_file      boolean NOT NULL DEFAULT false,
-    mime         text,
+    size         bigint NOT NULL,
+    mime         text NOT NULL, -- content-type
+    etag         text NOT NULL,
     json_body    jsonb,
     created_at   timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT documents_is_json CHECK (is_file IS FALSE AND mime IS NULL AND json_body IS NOT NULL),
