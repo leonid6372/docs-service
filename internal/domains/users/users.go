@@ -30,3 +30,16 @@ func (s *Service) CreateNewUser(ctx context.Context, login, password string) err
 
 	return nil
 }
+
+func (s *Service) CheckUserPassword(ctx context.Context, login, password string) (int, error) {
+	user, err := s.usersRepo.GetUserByLogin(ctx, login)
+	if err != nil {
+		return 0, errs.NewStack(err)
+	}
+
+	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
+		return 0, errs.NewStack(err)
+	}
+
+	return user.ID, nil
+}

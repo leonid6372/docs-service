@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -30,11 +31,11 @@ func (r *usersRepo) CreateUser(ctx context.Context, user *domains.User) error {
 		user.Login,
 		user.PasswordHash,
 	)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return errs.NewStack(ErrLoginDuplicate)
+	}
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-			return errs.NewStack(ErrDuplicateLogin)
-		}
 		return errs.NewStack(err)
 	}
 
@@ -42,5 +43,18 @@ func (r *usersRepo) CreateUser(ctx context.Context, user *domains.User) error {
 }
 
 func (r *usersRepo) GetUserByLogin(ctx context.Context, login string) (*domains.User, error) {
-	return nil, nil
+	query := `SELECT id, login, password_hash, created_at
+		FROM users
+		WHERE login = $1`
+
+	user := &User{}
+	err := r.psql.QueryRow(ctx, query, login).Scan(&user.ID, &user.Login, &user.PasswordHash, &user.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	return user.ToDomain(), nil
 }

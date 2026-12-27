@@ -27,3 +27,20 @@ func (r *RegisterRequest) Validate() error {
 
 	return nil
 }
+
+type LoginRequest struct {
+	Login    string `json:"login"`
+	Password string `json:"pswd"`
+}
+
+func (r *LoginRequest) Validate() error {
+	if r.Login == "" {
+		return fmt.Errorf("empty login")
+	}
+
+	if r.Password == "" {
+		return fmt.Errorf("empty password")
+	}
+
+	return nil
+}

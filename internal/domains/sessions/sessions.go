@@ -1,6 +1,15 @@
 package sessions
 
-import "github.com/leonid6372/docs-service/internal/domains"
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"time"
+
+	"github.com/leonid6372/docs-service/internal/domains"
+	"github.com/leonid6372/docs-service/pkg/errs"
+)
 
 type Service struct {
 	AdminToken string
@@ -15,4 +24,36 @@ func NewService(adminToken string, tokenTTL int, sessionsRepo domains.SessionsRe
 		tokenTTL:     tokenTTL,
 		sessionsRepo: sessionsRepo,
 	}
+}
+
+func (s *Service) CreateUserToken(ctx context.Context, userID int) (string, error) {
+	token, digest, err := generateBase64Token()
+	if err != nil {
+		return "", errs.NewStack(err)
+	}
+
+	if err := s.sessionsRepo.CreateSession(ctx, &domains.Session{
+		TokenDigest: digest,
+		UserID:      userID,
+		ExpiresAt:   time.Now().UTC().Add(time.Duration(s.tokenTTL) * time.Second),
+	}); err != nil {
+		return "", errs.NewStack(err)
+	}
+
+	return token, nil
+}
+
+func generateBase64Token() (string, []byte, error) {
+	bytes := make([]byte, 18)
+	if _, err := rand.Read(bytes); err != nil {
+		return "", nil, err
+	}
+	token := base64.RawURLEncoding.EncodeToString(bytes)
+	digest := sha256.Sum256([]byte(token))
+	return token, digest[:], nil
+}
+
+func digestToken(raw string) []byte {
+	sum := sha256.Sum256([]byte(raw))
+	return sum[:]
 }

@@ -10,7 +10,6 @@ CREATE TABLE users (
 CREATE TABLE sessions (
     token_digest bytea PRIMARY KEY CHECK (octet_length(token_digest) = 32), -- SHA-256 digests
     user_id      bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    created_at   timestamptz NOT NULL DEFAULT now(),
     expires_at   timestamptz NOT NULL
 );
 

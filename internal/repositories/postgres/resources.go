@@ -8,7 +8,8 @@ import (
 )
 
 var (
-	ErrDuplicateLogin = errors.New("duplicate login")
+	ErrLoginDuplicate = errors.New("login duplicate ")
+	ErrNotFound       = errors.New("not found")
 )
 
 type User struct {
@@ -24,5 +25,19 @@ func (u *User) ToDomain() *domains.User {
 		Login:        u.Login,
 		PasswordHash: u.PasswordHash,
 		CreatedAt:    u.CreatedAt,
+	}
+}
+
+type Session struct {
+	TokenDigest []byte    `db:"token_digest"`
+	UserID      int       `db:"user_id"`
+	ExpiresAt   time.Time `db:"expires_at"`
+}
+
+func (s *Session) ToDomain() *domains.Session {
+	return &domains.Session{
+		TokenDigest: s.TokenDigest,
+		UserID:      s.UserID,
+		ExpiresAt:   s.ExpiresAt,
 	}
 }
