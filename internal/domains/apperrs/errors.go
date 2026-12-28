@@ -18,6 +18,7 @@ func (e *AppError) HTTPStatus() int { return e.httpStatus }
 var (
 	ErrRequestValidation = &AppError{code: 40001, text: "request validation failed", httpStatus: 400}
 	ErrLoginDuplicate    = &AppError{code: 40002, text: "login duplicate", httpStatus: 400}
+	// code: 40003 reserved for retrieving file failed with original error text
 
 	ErrUnauthorized = &AppError{code: 40101, text: "unauthorized", httpStatus: 401}
 	ErrTokenExpired = &AppError{code: 40102, text: "token expired", httpStatus: 401}

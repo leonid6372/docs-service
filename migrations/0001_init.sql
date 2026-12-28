@@ -14,7 +14,7 @@ CREATE TABLE sessions (
 );
 
 CREATE TABLE documents (
-    id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    id           uuid PRIMARY KEY,
     user_id      bigint NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     name         text NOT NULL,
     is_public    boolean NOT NULL DEFAULT false,

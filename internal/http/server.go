@@ -37,7 +37,7 @@ func NewServer(parentCtx context.Context, addr string, sessionsService *sessions
 
 	authMW := middlewares.AuthMW(sessionsService)
 
-	apiRoutes.Add(http.MethodPost, "/docs", h.CreateDocument, authMW)
+	apiRoutes.Add(http.MethodPost, "/docs", h.CreateDocument)
 	apiRoutes.Add(http.MethodGet, "/docs/:id", h.GetDocumentByID, authMW)
 	apiRoutes.Add(http.MethodHead, "/docs/:id", h.GetDocumentMetaByID, authMW)
 

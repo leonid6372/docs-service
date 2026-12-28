@@ -73,7 +73,7 @@ func Initialize(ctx context.Context) *App {
 		log.Fatal("minio init failed", zap.Error(err))
 	}
 
-	documentsStore := s3.NewDocumentsStore(minio)
+	documentsStore := s3.NewDocumentsStore(minio, cfg.MinIO.Bucket)
 
 	kafkaBrokers := []string{fmt.Sprintf("%s:%d", cfg.Kafka.Host, cfg.Kafka.Port)}
 	producer, err := kafka.NewKafkaAsyncProducer(ctx, kafkaBrokers)

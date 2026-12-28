@@ -2,6 +2,7 @@ package domains
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"time"
 
@@ -9,16 +10,17 @@ import (
 )
 
 type Document struct {
-	ID        uuid.UUID `json:"id"`
-	UserID    int       `json:"userId"`
-	Name      string    `json:"name"`
-	IsPublic  bool      `json:"isPublic"`
-	IsFile    bool      `json:"isFile"`
-	Size      int       `json:"size"`
-	Mime      string    `json:"mime"` // content-type
-	Etag      string    `json:"etag"`
-	JSONBody  []byte    `json:"jsonBody"`
-	CreatedAt time.Time `json:"createdAt"`
+	ID        uuid.UUID       `json:"id"`
+	UserID    int             `json:"userId"`
+	Name      string          `json:"name"`
+	IsPublic  bool            `json:"isPublic"`
+	IsFile    bool            `json:"isFile"`
+	Size      int64           `json:"size"`
+	Mime      string          `json:"mime"` // content-type
+	Etag      string          `json:"etag"`
+	JSONBody  json.RawMessage `json:"jsonBody"`
+	Grant     []string        `json:"grant"`
+	CreatedAt time.Time       `json:"createdAt"`
 }
 
 type DocumentsRepo interface {
@@ -32,7 +34,7 @@ type DocumentsRepo interface {
 }
 
 type DocumentsStore interface {
-	UploadDocument(ctx context.Context) error
+	UploadDocument(ctx context.Context, name string, size int64, file io.ReadCloser) (string, error)
 	DownloadDocument(ctx context.Context) (io.ReadCloser, error)
 	GetDocumentMeta(ctx context.Context, filename string) error
 }

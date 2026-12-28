@@ -86,6 +86,7 @@ func (s *S3) UploadFile(ctx context.Context, fileDesc *UploadFileData) (*StoredF
 	return &StoredFileDef{
 		Name:      fullPath[len(fullPath)-1],
 		Path:      fmt.Sprintf("/%s/%s", info.Bucket, info.Location),
+		Etag:      info.ETag,
 		CreatedAt: createdAt,
 	}, nil
 }

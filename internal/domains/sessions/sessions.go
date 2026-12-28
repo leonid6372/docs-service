@@ -53,19 +53,19 @@ func generateBase64Token() (string, []byte, error) {
 	return token, digest[:], nil
 }
 
-func (s *Service) IsTokenExpired(ctx context.Context, token string) (bool, error) {
+func (s *Service) CheckToken(ctx context.Context, token string) (int, bool, error) {
 	digest := digestToken(token)
 
 	sess, err := s.sessionsRepo.GetSessionByDigest(ctx, digest)
 	if err != nil {
-		return false, errs.NewStack(err)
+		return 0, false, errs.NewStack(err)
 	}
 
 	if time.Now().UTC().After(sess.ExpiresAt) {
-		return true, nil
+		return sess.UserID, true, nil
 	}
 
-	return false, nil
+	return sess.UserID, false, nil
 }
 
 func (s *Service) Logout(ctx context.Context, token string) error {

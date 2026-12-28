@@ -12,6 +12,8 @@ import (
 	"github.com/leonid6372/docs-service/internal/repositories/postgres"
 )
 
+const userIDKey = "userID"
+
 func AuthMW(sessions *sessions.Service) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
@@ -19,14 +21,14 @@ func AuthMW(sessions *sessions.Service) echo.MiddlewareFunc {
 			req := new(requests.TokenRequest)
 
 			if err := c.Bind(req); err != nil {
-				return responses.ErrorFrom(c, apperrs.ErrRequestValidation)
+				return responses.ErrorFrom(c, apperrs.ErrUnauthorized)
 			}
 
 			if err := c.Validate(req); err != nil {
-				return responses.ErrorFrom(c, apperrs.ErrRequestValidation)
+				return responses.ErrorFrom(c, apperrs.ErrUnauthorized)
 			}
 
-			isExpired, err := sessions.IsTokenExpired(ctx, req.Token)
+			userID, isExpired, err := sessions.CheckToken(ctx, req.Token)
 			if errors.Is(err, postgres.ErrNotFound) {
 				return responses.ErrorFrom(c, apperrs.ErrUnauthorized)
 			}
@@ -37,6 +39,8 @@ func AuthMW(sessions *sessions.Service) echo.MiddlewareFunc {
 			if isExpired {
 				return responses.ErrorFrom(c, apperrs.ErrTokenExpired)
 			}
+
+			c.Set(userIDKey, userID)
 
 			return next(c)
 		}

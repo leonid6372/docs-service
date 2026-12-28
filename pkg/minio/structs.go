@@ -3,9 +3,10 @@ package minio
 import "io"
 
 type StoredFileDef struct {
-	Name      string `json:"name"`
-	Path      string `json:"path"`
-	CreatedAt int64  `json:"createdAt"`
+	Name      string
+	Path      string
+	CreatedAt int64
+	Etag      string
 }
 
 type UploadFileData struct {
