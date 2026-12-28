@@ -10,6 +10,7 @@ import (
 
 const (
 	DocumentStatusUploading = "UPLOADING"
+	DocumentStatusDeleting  = "DELETING"
 	DocumentStatusOK        = "OK"
 	DocumentStatusFailed    = "FAILED"
 )
@@ -28,6 +29,7 @@ type Document struct {
 	Status    string          `json:"status"`
 	Grant     []int           `json:"grant"`
 	CreatedAt time.Time       `json:"createdAt"`
+	UpdatedAt time.Time       `json:"updatedAt"`
 }
 
 type DocumentsRepo interface {
@@ -35,17 +37,18 @@ type DocumentsRepo interface {
 	CreateJSONDocument(ctx context.Context, document *Document) error
 	// CreateFileDocument write data about document in postgres with UPLOADING status.
 	CreateFileDocument(ctx context.Context, document *Document) error
-	UpdateDocumentEtagAndStatus(ctx context.Context, id uuid.UUID, etag, status string) error
+	// UpdateDocumentEtagAndStatus updates only not nil values.
+	UpdateDocumentEtagAndStatus(ctx context.Context, id uuid.UUID, etag, status *string) error
 	GetDocumentByID(ctx context.Context, id uuid.UUID) (*Document, error)
-	//GetDocumentMetaByID(ctx context.Context, id uuid.UUID) (*Document, error)
 	GetDocumentsList(ctx context.Context, login, filterKey, filterValue string, limit int) ([]*Document, error)
-	//GetDocumentsListMeta(ctx context.Context, login, filterKey, filterValue string, limit int) ([]*Document, error)
-	DeleteDocumentByID(ctx context.Context, userID int, documentID uuid.UUID) error
+	DeleteDocumentByIDs(ctx context.Context, ids []uuid.UUID) error
+	GetZombieDocuments(ctx context.Context, timeout time.Duration) ([]*Document, error)
 }
 
 type FilesRepo interface {
 	// UploadFile uploads file and return etag value.
 	UploadFile(ctx context.Context, document *Document) (string, error)
 	DownloadFile(ctx context.Context, id uuid.UUID) ([]byte, error)
-	GetFileMeta(ctx context.Context, filename string) (*Document, error)
+	FileExists(ctx context.Context, filename string) (bool, error)
+	DeleteFile(ctx context.Context, filename string) error
 }

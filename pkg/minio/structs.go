@@ -1,6 +1,8 @@
 package minio
 
-import "io"
+import (
+	"io"
+)
 
 type StoredFileDef struct {
 	Name string

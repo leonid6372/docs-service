@@ -12,6 +12,7 @@ import (
 	"github.com/minio/minio-go/v7/pkg/credentials"
 
 	"github.com/leonid6372/docs-service/internal/config"
+	"github.com/leonid6372/docs-service/pkg/errs"
 )
 
 type S3 struct {
@@ -29,12 +30,8 @@ func NewS3(cfg *config.MinIO) (*S3, error) {
 	return &S3{minio: minioClient}, nil
 }
 
-func (s *S3) GetFile(ctx context.Context, bucket, fileName string) (io.ReadCloser, error) {
-	return s.minio.GetObject(ctx, bucket, fileName, minio.GetObjectOptions{})
-}
-
-func (s *S3) GetFileWithParams(ctx context.Context, bucket, fileName string, opts minio.GetObjectOptions) (io.ReadCloser, error) {
-	return s.minio.GetObject(ctx, bucket, fileName, opts)
+func (s *S3) GetFile(ctx context.Context, bucket, filename string) (io.ReadCloser, error) {
+	return s.minio.GetObject(ctx, bucket, filename, minio.GetObjectOptions{})
 }
 
 func (s *S3) CreateBucketIfNotExists(ctx context.Context, destinationBucket string) error {
@@ -87,8 +84,17 @@ func (s *S3) UploadFile(ctx context.Context, fileDesc *UploadFileData) (*StoredF
 	}, nil
 }
 
-func (s *S3) GetFileInfo(ctx context.Context, bucket, file string) (*minio.ObjectInfo, error) {
-	return s.minio.GetObjectACL(ctx, bucket, file)
+func (s *S3) CheckFileExists(ctx context.Context, bucket, file string) (bool, error) {
+	_, err := s.minio.GetObjectACL(ctx, bucket, file)
+	errResp := minio.ToErrorResponse(err)
+	if errResp.Code == s3.ErrCodeNoSuchKey {
+		return false, nil
+	}
+	if err != nil {
+		return false, errs.NewStack(err)
+	}
+
+	return true, nil
 }
 
 func (s *S3) RemoveFile(ctx context.Context, bucket, file string) error {

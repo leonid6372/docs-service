@@ -56,6 +56,7 @@ type Document struct {
 	JSONBody  json.RawMessage `db:"json_body"`
 	Status    string          `db:"status"`
 	CreatedAt time.Time       `db:"created_at"`
+	UpdatedAt time.Time       `db:"updated_at"`
 	Grant     []int           `db:"-"`
 }
 
@@ -72,6 +73,7 @@ func (d *Document) ToDomain() *domains.Document {
 		JSONBody:  d.JSONBody,
 		Status:    d.Status,
 		CreatedAt: d.CreatedAt,
+		UpdatedAt: d.UpdatedAt,
 		Grant:     d.Grant,
 	}
 }

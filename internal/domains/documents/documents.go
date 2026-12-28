@@ -42,6 +42,18 @@ func NewService(
 }
 
 func (s *Service) CreateDocument(ctx context.Context, document *domains.Document) error {
+	cleanUpCacheMsg := &kafka.CleanUpListsCacheMsg{}
+	if document.IsPublic {
+		cleanUpCacheMsg.ForAll = true
+	} else {
+		cleanUpCacheMsg.UserIDs = append(cleanUpCacheMsg.UserIDs, document.UserID)
+		cleanUpCacheMsg.UserIDs = append(cleanUpCacheMsg.UserIDs, document.Grant...)
+	}
+
+	if err := s.kafkaProducer.CleanUpListsCache(cleanUpCacheMsg); err != nil {
+		return errs.NewStack(err)
+	}
+
 	if !document.IsFile {
 		err := s.documentsRepo.CreateJSONDocument(ctx, document)
 		if err != nil {
@@ -58,9 +70,8 @@ func (s *Service) CreateDocument(ctx context.Context, document *domains.Document
 			return errs.NewStack(err)
 		}
 
-		if err := s.documentsRepo.UpdateDocumentEtagAndStatus(
-			ctx, document.ID, document.Etag, domains.DocumentStatusOK,
-		); err != nil {
+		status := domains.DocumentStatusOK
+		if err := s.documentsRepo.UpdateDocumentEtagAndStatus(ctx, document.ID, &document.Etag, &status); err != nil {
 			return errs.NewStack(err)
 		}
 	}
@@ -73,10 +84,23 @@ func (s *Service) GetDocumentByID(ctx context.Context, userID int, documentID uu
 
 	document, ok := cacheData.(*domains.Document)
 	if ok {
-		if !slices.Contains(document.Grant, userID) {
+		if !document.IsPublic && !slices.Contains(document.Grant, userID) {
 			return nil, apperrs.ErrForbidden
 		}
 
+		if isHead || !document.IsFile {
+			return document, nil
+		}
+
+		if document.IsFile && len(document.File) == 0 {
+			file, err := s.filesRepo.DownloadFile(ctx, documentID)
+			if err != nil {
+				return nil, errs.NewStack(err)
+			}
+			document.File = file
+		}
+
+		s.documentsCache.Put(document.ID.String(), document)
 		return document, nil
 	}
 
@@ -85,23 +109,20 @@ func (s *Service) GetDocumentByID(ctx context.Context, userID int, documentID uu
 		return nil, errs.NewStack(err)
 	}
 
-	if !slices.Contains(document.Grant, userID) {
+	if !document.IsPublic && !slices.Contains(document.Grant, userID) {
 		return nil, apperrs.ErrForbidden
 	}
 
-	// if HEAD request don't download file from s3
-	if isHead {
+	if isHead || !document.IsFile {
+		s.documentsCache.Put(document.ID.String(), document)
 		return document, nil
 	}
 
-	if document.IsFile {
-		document.File, err = s.filesRepo.DownloadFile(ctx, documentID)
-		if err != nil {
-			return nil, errs.NewStack(err)
-		}
+	document.File, err = s.filesRepo.DownloadFile(ctx, documentID)
+	if err != nil {
+		return nil, errs.NewStack(err)
 	}
 
 	s.documentsCache.Put(document.ID.String(), document)
-
 	return document, nil
 }

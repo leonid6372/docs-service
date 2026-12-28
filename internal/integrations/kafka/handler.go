@@ -39,44 +39,50 @@ func (h *handler) ConsumeClaim(sess sarama.ConsumerGroupSession, claim sarama.Co
 				return nil
 			}
 
-			topic := msg.Topic
-
-			log.Info("kafka consumed event", zap.String("topic", topic), zap.String("value", string(msg.Value)))
+			h.handleMessage(msg)
 
 			sess.MarkMessage(msg, "")
-
-			switch topic {
-			case KafkaTopicCleanUpDocumentsCache:
-				cleanUpCache := new(cleanUpDocumentsCache)
-
-				err := json.Unmarshal(msg.Value, cleanUpCache)
-				if err != nil {
-					log.Error("failed to parse notification from kafka", zap.Error(err))
-					continue
-				}
-
-				for _, id := range cleanUpCache.DocumentIDs {
-					h.documentsCache.Delete(id.String())
-				}
-
-			case KafkaTopicCleanUpListsCache:
-				cleanUpCache := new(cleanUpListsCache)
-
-				err := json.Unmarshal(msg.Value, cleanUpCache)
-				if err != nil {
-					log.Error("failed to parse notification from kafka", zap.Error(err))
-					continue
-				}
-
-				for _, id := range cleanUpCache.UserIDs {
-					h.listsCache.Delete(id)
-				}
-			}
 
 			sess.Commit()
 
 		case <-sess.Context().Done():
 			return nil
 		}
+	}
+}
+
+func (h *handler) handleMessage(msg *sarama.ConsumerMessage) {
+	log.Info("kafka consumed event",
+		zap.String("topic", msg.Topic),
+		zap.String("value", string(msg.Value)),
+	)
+
+	switch msg.Topic {
+	case KafkaTopicCleanUpDocumentsCache:
+		var payload CleanUpDocumentsCacheMsg
+		if err := json.Unmarshal(msg.Value, &payload); err != nil {
+			log.Error("failed to parse documents cache cleanup event", zap.Error(err))
+			return // poison message: skip, but still marked below
+		}
+		for _, id := range payload.DocumentIDs {
+			h.documentsCache.Delete(id.String())
+		}
+
+	case KafkaTopicCleanUpListsCache:
+		var payload CleanUpListsCacheMsg
+		if err := json.Unmarshal(msg.Value, &payload); err != nil {
+			log.Error("failed to parse lists cache cleanup event", zap.Error(err))
+			return
+		}
+		if payload.ForAll {
+			h.listsCache.Reset()
+		} else {
+			for _, id := range payload.UserIDs {
+				h.listsCache.Delete(id)
+			}
+		}
+
+	default:
+		log.Warn("unknown kafka topic", zap.String("topic", msg.Topic))
 	}
 }

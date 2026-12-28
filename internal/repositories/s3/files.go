@@ -53,6 +53,15 @@ func (r *filesRepo) DownloadFile(ctx context.Context, id uuid.UUID) ([]byte, err
 	return file, nil
 }
 
-func (r *filesRepo) GetFileMeta(ctx context.Context, filename string) (*domains.Document, error) {
-	return nil, nil
+func (r *filesRepo) FileExists(ctx context.Context, filename string) (bool, error) {
+	exists, err := r.s3.CheckFileExists(ctx, r.bucket, filename)
+	if err != nil {
+		return false, errs.NewStack(err)
+	}
+
+	return exists, nil
+}
+
+func (r *filesRepo) DeleteFile(ctx context.Context, filename string) error {
+	return r.s3.RemoveFile(ctx, r.bucket, filename)
 }

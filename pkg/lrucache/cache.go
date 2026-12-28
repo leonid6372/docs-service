@@ -79,6 +79,15 @@ func (c *LRUCache[K]) Delete(key K) {
 	}
 }
 
+func (c *LRUCache[K]) Reset() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.head.next = c.tail
+	c.tail.prev = c.head
+	c.mp = make(map[K]*node[K])
+}
+
 func (c *LRUCache[K]) remove(node *node[K]) {
 	delete(c.mp, node.key)
 	node.prev.next = node.next

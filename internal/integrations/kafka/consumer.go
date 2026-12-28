@@ -2,7 +2,8 @@ package kafka
 
 import (
 	"context"
-	"os"
+	"fmt"
+	"time"
 
 	"github.com/IBM/sarama"
 	"go.uber.org/zap"
@@ -24,10 +25,11 @@ func NewKafkaConsumer(
 ) (*Consumer, error) {
 	config := sarama.NewConfig()
 	config.Consumer.Return.Errors = true
+	config.Consumer.Offsets.Initial = sarama.OffsetNewest
 	config.Consumer.Offsets.AutoCommit.Enable = false
 
-	// unique group_id for each replica
-	groupID := os.Getenv("HOSTNAME")
+	// unique group_id for each replica start
+	groupID := fmt.Sprintf("group-%d", time.Now().Unix())
 
 	group, err := sarama.NewConsumerGroup(brokers, groupID, config)
 	if err != nil {

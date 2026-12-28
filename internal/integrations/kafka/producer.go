@@ -2,6 +2,7 @@ package kafka
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/IBM/sarama"
 	"go.uber.org/zap"
@@ -52,6 +53,16 @@ func (p *AsyncProducer) Stop() error {
 	return nil
 }
 
-func (p *AsyncProducer) AsyncProduce(msg *sarama.ProducerMessage) {
-	p.producer.Input() <- msg
+func (p *AsyncProducer) CleanUpListsCache(msg *CleanUpListsCacheMsg) error {
+	data, err := json.Marshal(&msg)
+	if err != nil {
+		return errs.NewStack(err)
+	}
+
+	p.producer.Input() <- &sarama.ProducerMessage{
+		Topic: KafkaTopicCleanUpListsCache,
+		Value: sarama.ByteEncoder(data),
+	}
+
+	return nil
 }

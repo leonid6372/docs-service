@@ -7,10 +7,11 @@ const (
 	KafkaTopicCleanUpListsCache     = "docs-cleanup-lists-cache"
 )
 
-type cleanUpDocumentsCache struct {
+type CleanUpDocumentsCacheMsg struct {
 	DocumentIDs []uuid.UUID `json:"documentIds"`
 }
 
-type cleanUpListsCache struct {
+type CleanUpListsCacheMsg struct {
 	UserIDs []int `json:"userIds"`
+	ForAll  bool  `json:"for_all"`
 }

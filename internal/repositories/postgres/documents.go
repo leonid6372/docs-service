@@ -3,6 +3,9 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -25,7 +28,7 @@ func NewDocumentsRepo(pool *pgxpool.Pool) domains.DocumentsRepo {
 // CreateJSONDocument write data about document in postgres with OK status.
 func (r *documentsRepo) CreateJSONDocument(ctx context.Context, document *domains.Document) error {
 	query := `INSERT INTO documents (user_id, name, is_public, is_file, size, mime, json_body, status)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, 'OK') RETURNING id, created_at`
+		VALUES ($1, $2, $3, $4, $5, $6, $7, 'OK') RETURNING id, created_at, updated_at`
 
 	if err := r.psql.QueryRow(
 		ctx,
@@ -37,7 +40,7 @@ func (r *documentsRepo) CreateJSONDocument(ctx context.Context, document *domain
 		document.Size,
 		document.Mime,
 		document.JSONBody,
-	).Scan(&document.ID, &document.CreatedAt); err != nil {
+	).Scan(&document.ID, &document.CreatedAt, &document.UpdatedAt); err != nil {
 		return errs.NewStack(err)
 	}
 
@@ -47,7 +50,7 @@ func (r *documentsRepo) CreateJSONDocument(ctx context.Context, document *domain
 // CreateFileDocument write data about document in postgres with UPLOADING status.
 func (r *documentsRepo) CreateFileDocument(ctx context.Context, document *domains.Document) error {
 	query := `INSERT INTO documents (user_id, name, is_public, is_file, size, mime, etag, json_body)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, created_at`
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, created_at, updated_at`
 
 	if err := r.psql.QueryRow(
 		ctx,
@@ -60,17 +63,38 @@ func (r *documentsRepo) CreateFileDocument(ctx context.Context, document *domain
 		document.Mime,
 		document.Etag,
 		document.JSONBody,
-	).Scan(&document.ID, &document.CreatedAt); err != nil {
+	).Scan(&document.ID, &document.CreatedAt, &document.UpdatedAt); err != nil {
 		return errs.NewStack(err)
 	}
 
 	return nil
 }
 
-func (r *documentsRepo) UpdateDocumentEtagAndStatus(ctx context.Context, id uuid.UUID, etag, status string) error {
-	query := `UPDATE documents SET etag = $1, status = $2 WHERE id = $3`
+// UpdateDocumentEtagAndStatus updates only not nil values.
+func (r *documentsRepo) UpdateDocumentEtagAndStatus(ctx context.Context, id uuid.UUID, etag, status *string) error {
+	if etag == nil && status == nil {
+		return nil
+	}
 
-	if _, err := r.psql.Exec(ctx, query, etag, status, id); err != nil {
+	args := make([]any, 0, 3)
+	sets := make([]string, 0, 3)
+
+	if etag != nil {
+		args = append(args, *etag)
+		sets = append(sets, fmt.Sprintf("etag = $%d", len(args)))
+	}
+
+	if status != nil {
+		args = append(args, *status)
+		sets = append(sets, fmt.Sprintf("status = $%d", len(args)))
+	}
+
+	sets = append(sets, "updated_at = now()")
+
+	args = append(args, id)
+	query := fmt.Sprintf("UPDATE documents SET %s WHERE id = $%d", strings.Join(sets, ", "), len(args))
+
+	if _, err := r.psql.Exec(ctx, query, args...); err != nil {
 		return errs.NewStack(err)
 	}
 
@@ -90,13 +114,14 @@ func (r *documentsRepo) GetDocumentByID(ctx context.Context, id uuid.UUID) (*dom
 				d.json_body,
 				d.status,
 				d.created_at,
+				d.updated_at,
 				COALESCE(
 					ARRAY_AGG(g.user_id ORDER BY g.user_id) FILTER (WHERE g.user_id IS NOT NULL),
 					'{}'
 				) AS grant_user_ids
 			FROM documents d
 			LEFT JOIN document_grants g ON g.document_id = d.id
-			WHERE d.id = $1
+			WHERE d.id = $1 AND d.status = 'OK'
 			GROUP BY d.id
 			ORDER BY d.created_at DESC, d.id;`
 
@@ -113,6 +138,7 @@ func (r *documentsRepo) GetDocumentByID(ctx context.Context, id uuid.UUID) (*dom
 		&document.JSONBody,
 		&document.Status,
 		&document.CreatedAt,
+		&document.UpdatedAt,
 		&document.Grant,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -129,12 +155,63 @@ func (r *documentsRepo) GetDocumentsList(ctx context.Context, login, filterKey, 
 	return nil, nil
 }
 
-func (r *documentsRepo) DeleteDocumentByID(ctx context.Context, userID int, documentID uuid.UUID) error {
+func (r *documentsRepo) DeleteDocumentByIDs(ctx context.Context, ids []uuid.UUID) error {
 	return nil
 }
 
-// func (r *documentsRepo) CleanUpCacheByDocumentIDs(ctx context.Context, ids []uuid.UUID) {
-// 	for _, id := range ids {
-// 		r.cache.Delete(id.String())
-// 	}
-// }
+func (r *documentsRepo) GetZombieDocuments(ctx context.Context, timeout time.Duration) ([]*domains.Document, error) {
+	cutoff := time.Now().Add(-timeout)
+
+	const query = `
+		SELECT
+			id,
+			user_id,
+			name,
+			is_public,
+			is_file,
+			size,
+			mime,
+			etag,
+			json_body,
+			status,
+			created_at,
+			updated_at
+		FROM documents
+		WHERE status IN ('UPLOADING', 'DELETING')
+		  AND updated_at < $1
+	`
+
+	rows, err := r.psql.Query(ctx, query, cutoff)
+	if err != nil {
+		return nil, errs.NewStack(err)
+	}
+	defer rows.Close()
+
+	docs := make([]*domains.Document, 0)
+	for rows.Next() {
+		doc := new(domains.Document)
+		if err := rows.Scan(
+			&doc.ID,
+			&doc.UserID,
+			&doc.Name,
+			&doc.IsPublic,
+			&doc.IsFile,
+			&doc.Size,
+			&doc.Mime,
+			&doc.Etag,
+			&doc.JSONBody,
+			&doc.Status,
+			&doc.CreatedAt,
+			&doc.UpdatedAt,
+		); err != nil {
+			return nil, errs.NewStack(err)
+		}
+		docs = append(docs, doc)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, errs.NewStack(err)
+	}
+
+	return docs, nil
+}

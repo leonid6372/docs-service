@@ -1,6 +1,6 @@
 -- +goose Up
 
-CREATE TYPE document_status AS ENUM ('UPLOADING', 'OK', 'FAILED');
+CREATE TYPE document_status AS ENUM ('UPLOADING', 'DELETING' 'OK', 'FAILED');
 
 CREATE TABLE users (
     id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -27,6 +27,7 @@ CREATE TABLE documents (
     json_body    jsonb,
     status       document_status NOT NULL DEFAULT 'UPLOADING',
     created_at   timestamptz NOT NULL DEFAULT now(),
+    updated_at   timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT documents_is_json CHECK (is_file IS FALSE AND mime IS NULL AND json_body IS NOT NULL),
     CONSTRAINT documents_is_file CHECK (is_file IS TRUE AND mime IS NOT NULL AND json_body IS NULL)
 );

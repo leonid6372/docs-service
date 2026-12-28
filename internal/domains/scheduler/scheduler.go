@@ -4,9 +4,11 @@ import (
 	"context"
 	"time"
 
+	"github.com/google/uuid"
+	"go.uber.org/zap"
+
 	"github.com/leonid6372/docs-service/internal/domains"
 	"github.com/leonid6372/docs-service/pkg/log"
-	"go.uber.org/zap"
 )
 
 type Scheduler struct {
@@ -35,13 +37,47 @@ func (s *Scheduler) StartCleaning(ctx context.Context) {
 			return
 
 		default:
-			if err := s.documentsRepo.GetZombieDocuments(ctx, s.uploadTimeout); err != nil {
+			documents, err := s.documentsRepo.GetZombieDocuments(ctx, s.uploadTimeout)
+			if err != nil {
 				log.Error("failed to get zombie documents", zap.Error(err))
+				continue
 			}
 
-			// check s.filesRepo
+			idsToDelete := make([]uuid.UUID, 0, len(documents))
 
-			// update or delete zombie
+			for _, document := range documents {
+				exists, err := s.filesRepo.FileExists(ctx, document.ID.String())
+				if err != nil {
+					log.Error("failed to check file exists", zap.Error(err))
+					continue
+				}
+
+				switch {
+				case document.Status == domains.DocumentStatusUploading && !exists:
+					idsToDelete = append(idsToDelete, document.ID)
+
+				case document.Status == domains.DocumentStatusUploading && exists:
+					statusOK := domains.DocumentStatusOK
+					if err := s.documentsRepo.UpdateDocumentEtagAndStatus(ctx, document.ID, nil, &statusOK); err != nil {
+						log.Error("failed to update document status to OK", zap.Error(err))
+						continue
+					}
+
+				case document.Status == domains.DocumentStatusDeleting && !exists:
+					idsToDelete = append(idsToDelete, document.ID)
+
+				case document.Status == domains.DocumentStatusDeleting && exists:
+					if err := s.filesRepo.DeleteFile(ctx, document.ID.String()); err != nil {
+						log.Error("failed to delete file", zap.Error(err))
+						continue
+					}
+					idsToDelete = append(idsToDelete, document.ID)
+				}
+			}
+
+			if err := s.documentsRepo.DeleteDocumentByIDs(ctx, idsToDelete); err != nil {
+				log.Error("failed to delete zombie documents", zap.Error(err))
+			}
 
 			log.Debug("scheduler zombie cleaning iteration complete")
 
