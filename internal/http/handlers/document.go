@@ -60,7 +60,7 @@ func (h *Handlers) CreateDocument(c echo.Context) error {
 		return responses.Error(c, 40003, http.StatusBadRequest, err.Error())
 	}
 
-	if rawFile.Size > h.documentsService.MaxFileSize {
+	if rawFile.Size > h.documentsService.MaxFileSize*1024*1024 {
 		return responses.ErrorFrom(c, apperrs.ErrFileTooLarge)
 	}
 
@@ -93,6 +93,7 @@ func (h *Handlers) CreateDocument(c echo.Context) error {
 }
 
 func (h *Handlers) GetDocumentByID(c echo.Context) error {
+	userID := c.Get(middlewares.UserIDKey).(int)
 	ctx := c.Request().Context()
 
 	rawID := c.Param("id")
@@ -101,7 +102,7 @@ func (h *Handlers) GetDocumentByID(c echo.Context) error {
 		return responses.ErrorFrom(c, apperrs.ErrRequestValidation)
 	}
 
-	document, err := h.documentsService.GetDocumentByID(ctx, c.Get(middlewares.UserIDKey).(int), id, false)
+	document, err := h.documentsService.GetDocumentByID(ctx, userID, id, false)
 	if errors.Is(err, postgres.ErrNotFound) {
 		return responses.ErrorFrom(c, apperrs.ErrNotFound)
 	}
@@ -129,6 +130,7 @@ func (h *Handlers) GetDocumentByID(c echo.Context) error {
 }
 
 func (h *Handlers) GetDocumentMetaByID(c echo.Context) error {
+	userID := c.Get(middlewares.UserIDKey).(int)
 	ctx := c.Request().Context()
 
 	rawID := c.Param("id")
@@ -137,7 +139,7 @@ func (h *Handlers) GetDocumentMetaByID(c echo.Context) error {
 		return responses.ErrorFrom(c, apperrs.ErrRequestValidation)
 	}
 
-	document, err := h.documentsService.GetDocumentByID(ctx, c.Get(middlewares.UserIDKey).(int), id, true)
+	document, err := h.documentsService.GetDocumentByID(ctx, userID, id, true)
 	if errors.Is(err, postgres.ErrNotFound) {
 		return responses.ErrorFrom(c, apperrs.ErrNotFound)
 	}
@@ -158,5 +160,25 @@ func (h *Handlers) GetDocumentMetaByID(c echo.Context) error {
 }
 
 func (h *Handlers) DeleteDocumentByID(c echo.Context) error {
+	userID := c.Get(middlewares.UserIDKey).(int)
+	ctx := c.Request().Context()
+
+	rawID := c.Param("id")
+	id, err := uuid.Parse(rawID)
+	if err != nil {
+		return responses.ErrorFrom(c, apperrs.ErrRequestValidation)
+	}
+
+	err = h.documentsService.DeleteDocumentByID(ctx, userID, id)
+	if errors.Is(err, postgres.ErrNotFound) {
+		return responses.ErrorFrom(c, apperrs.ErrNotFound)
+	}
+	if errors.Is(err, apperrs.ErrForbidden) {
+		return responses.ErrorFrom(c, apperrs.ErrForbidden)
+	}
+	if err != nil {
+		return responses.ErrorFrom(c, err)
+	}
+
 	return responses.OK(c, nil, nil)
 }

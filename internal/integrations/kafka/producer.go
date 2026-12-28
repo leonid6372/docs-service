@@ -53,14 +53,14 @@ func (p *AsyncProducer) Stop() error {
 	return nil
 }
 
-func (p *AsyncProducer) CleanUpListsCache(msg *CleanUpListsCacheMsg) error {
+func (p *AsyncProducer) SendMessage(topic string, msg any) error {
 	data, err := json.Marshal(&msg)
 	if err != nil {
 		return errs.NewStack(err)
 	}
 
 	p.producer.Input() <- &sarama.ProducerMessage{
-		Topic: KafkaTopicCleanUpListsCache,
+		Topic: topic,
 		Value: sarama.ByteEncoder(data),
 	}
 

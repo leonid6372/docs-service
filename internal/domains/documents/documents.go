@@ -50,7 +50,7 @@ func (s *Service) CreateDocument(ctx context.Context, document *domains.Document
 		cleanUpCacheMsg.UserIDs = append(cleanUpCacheMsg.UserIDs, document.Grant...)
 	}
 
-	if err := s.kafkaProducer.CleanUpListsCache(cleanUpCacheMsg); err != nil {
+	if err := s.kafkaProducer.SendMessage(kafka.KafkaTopicCleanUpListsCache, cleanUpCacheMsg); err != nil {
 		return errs.NewStack(err)
 	}
 
@@ -84,7 +84,7 @@ func (s *Service) GetDocumentByID(ctx context.Context, userID int, documentID uu
 
 	document, ok := cacheData.(*domains.Document)
 	if ok {
-		if !document.IsPublic && !slices.Contains(document.Grant, userID) {
+		if !document.IsPublic && !slices.Contains(document.Grant, userID) && userID != document.UserID {
 			return nil, apperrs.ErrForbidden
 		}
 
@@ -109,7 +109,7 @@ func (s *Service) GetDocumentByID(ctx context.Context, userID int, documentID uu
 		return nil, errs.NewStack(err)
 	}
 
-	if !document.IsPublic && !slices.Contains(document.Grant, userID) {
+	if !document.IsPublic && !slices.Contains(document.Grant, userID) && userID != document.UserID {
 		return nil, apperrs.ErrForbidden
 	}
 
@@ -125,4 +125,46 @@ func (s *Service) GetDocumentByID(ctx context.Context, userID int, documentID uu
 
 	s.documentsCache.Put(document.ID.String(), document)
 	return document, nil
+}
+
+func (s *Service) DeleteDocumentByID(ctx context.Context, userID int, documentID uuid.UUID) error {
+	document, err := s.documentsRepo.GetDocumentByID(ctx, documentID)
+	if err != nil {
+		return errs.NewStack(err)
+	}
+
+	if !slices.Contains(document.Grant, userID) && userID != document.UserID {
+		return apperrs.ErrForbidden
+	}
+
+	cleanUpListsCacheMsg := &kafka.CleanUpListsCacheMsg{}
+	if document.IsPublic {
+		cleanUpListsCacheMsg.ForAll = true
+	} else {
+		cleanUpListsCacheMsg.UserIDs = append(cleanUpListsCacheMsg.UserIDs, document.UserID)
+		cleanUpListsCacheMsg.UserIDs = append(cleanUpListsCacheMsg.UserIDs, document.Grant...)
+	}
+	if err := s.kafkaProducer.SendMessage(kafka.KafkaTopicCleanUpListsCache, cleanUpListsCacheMsg); err != nil {
+		return errs.NewStack(err)
+	}
+
+	cleanUpDocsCacheMsg := &kafka.CleanUpDocumentsCacheMsg{DocumentIDs: []uuid.UUID{document.ID}}
+	if err := s.kafkaProducer.SendMessage(kafka.KafkaTopicCleanUpDocumentsCache, cleanUpDocsCacheMsg); err != nil {
+		return errs.NewStack(err)
+	}
+
+	status := domains.DocumentStatusDeleting
+	if err := s.documentsRepo.UpdateDocumentEtagAndStatus(ctx, document.ID, nil, &status); err != nil {
+		return errs.NewStack(err)
+	}
+
+	if err := s.filesRepo.DeleteFile(ctx, document.ID.String()); err != nil {
+		return errs.NewStack(err)
+	}
+
+	if err := s.documentsRepo.DeleteDocumentByIDs(ctx, []uuid.UUID{document.ID}); err != nil {
+		return errs.NewStack(err)
+	}
+
+	return nil
 }

@@ -77,6 +77,7 @@ func (s *Scheduler) StartCleaning(ctx context.Context) {
 
 			if err := s.documentsRepo.DeleteDocumentByIDs(ctx, idsToDelete); err != nil {
 				log.Error("failed to delete zombie documents", zap.Error(err))
+				continue
 			}
 
 			log.Debug("scheduler zombie cleaning iteration complete")
