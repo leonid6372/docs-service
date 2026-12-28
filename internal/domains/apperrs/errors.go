@@ -20,6 +20,7 @@ var (
 	ErrLoginDuplicate    = &AppError{code: 40002, text: "login duplicate", httpStatus: 400}
 	// code: 40003 reserved for retrieving file failed with original error text
 	ErrFileTooLarge = &AppError{code: 40004, text: "file too large", httpStatus: 400}
+	ErrFilterKey    = &AppError{code: 40005, text: "invalid filter key", httpStatus: 400}
 
 	ErrUnauthorized = &AppError{code: 40101, text: "unauthorized", httpStatus: 401}
 	ErrTokenExpired = &AppError{code: 40102, text: "token expired", httpStatus: 401}

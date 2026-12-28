@@ -93,7 +93,7 @@ func Initialize(ctx context.Context) *App {
 
 	usersService := users.NewService(usersRepo)
 	sessionsService := sessions.NewService(cfg.App.AdminToken, cfg.App.TokenTTL, sessionsRepo)
-	documentsService := documents.NewService(cfg.App.MaxFileSize, documentsRepo, filesRepo, documentsCache, listsCache, producer)
+	documentsService := documents.NewService(cfg.App.MaxFileSize, usersRepo, documentsRepo, filesRepo, documentsCache, listsCache, producer)
 
 	handlers := handlers.NewHandlers(usersService, sessionsService, documentsService)
 

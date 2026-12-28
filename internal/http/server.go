@@ -42,7 +42,6 @@ func NewServer(parentCtx context.Context, addr string, sessionsService *sessions
 	apiRoutes.Add(http.MethodHead, "/docs/:id", h.GetDocumentMetaByID, authMW)
 
 	apiRoutes.Add(http.MethodGet, "/docs", h.GetDocumentsList, authMW)
-	apiRoutes.Add(http.MethodHead, "/docs", h.GetDocumentsListMeta, authMW)
 
 	apiRoutes.Add(http.MethodDelete, "/docs/:id", h.DeleteDocumentByID, authMW)
 

@@ -151,15 +151,91 @@ func (r *documentsRepo) GetDocumentByID(ctx context.Context, id uuid.UUID) (*dom
 	return document.ToDomain(), nil
 }
 
-func (r *documentsRepo) GetDocumentsList(ctx context.Context, login, filterKey, filterValue string, limit int) ([]*domains.Document, error) {
-	return nil, nil
+func (r *documentsRepo) GetDocsList(ctx context.Context, userID, limit int, key, value string, withFilter bool) ([]domains.Doc, error) {
+	// Whitelist sortable/filterable columns to prevent injection via key.
+	allowedColumns := map[string]string{
+		"name":       "d.name",
+		"created_at": "d.created_at",
+		"id":         "d.id",
+	}
+
+	query := `
+		SELECT
+			d.id,
+			d.name,
+			d.mime,
+			d.is_public,
+			d.is_file,
+			d.created_at,
+			COALESCE(
+				ARRAY_AGG(g.user_id ORDER BY g.user_id) FILTER (WHERE g.user_id IS NOT NULL),
+				'{}'
+			) AS grant_user_ids
+		FROM documents d
+		LEFT JOIN document_grants g ON g.document_id = d.id
+		WHERE d.user_id = $1
+	`
+	args := []any{userID}
+
+	if withFilter {
+		col, ok := allowedColumns[key]
+		if !ok {
+			return nil, ErrFilterKey
+		}
+		args = append(args, value)
+		query += fmt.Sprintf(` AND %s = $%d`, col, len(args))
+	}
+
+	args = append(args, limit)
+	query += fmt.Sprintf(` GROUP BY d.id ORDER BY d.created_at DESC, d.id LIMIT $%d`, len(args))
+
+	rows, err := r.psql.Query(ctx, query, args...)
+	if err != nil {
+		return nil, errs.NewStack(err)
+	}
+	defer rows.Close()
+
+	docs := make([]domains.Doc, 0)
+	for rows.Next() {
+		var doc domains.Doc
+		var grant []string
+		if err := rows.Scan(
+			&doc.ID,
+			&doc.Name,
+			&doc.Mime,
+			&doc.IsPublic,
+			&doc.IsFile,
+			&doc.CreatedAt,
+			&grant,
+		); err != nil {
+			return nil, errs.NewStack(err)
+		}
+		doc.LoginsGrant = grant
+		docs = append(docs, doc)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, errs.NewStack(err)
+	}
+
+	return docs, nil
 }
 
 func (r *documentsRepo) DeleteDocumentByIDs(ctx context.Context, ids []uuid.UUID) error {
+	if len(ids) == 0 {
+		return nil
+	}
+
+	const query = `DELETE FROM documents WHERE id = ANY($1)`
+
+	if _, err := r.psql.Exec(ctx, query, ids); err != nil {
+		return errs.NewStack(err)
+	}
+
 	return nil
 }
 
-func (r *documentsRepo) GetZombieDocuments(ctx context.Context, timeout time.Duration) ([]*domains.Document, error) {
+func (r *documentsRepo) GetZombieDocuments(ctx context.Context, timeout time.Duration) ([]domains.Document, error) {
 	cutoff := time.Now().Add(-timeout)
 
 	const query = `
@@ -187,9 +263,9 @@ func (r *documentsRepo) GetZombieDocuments(ctx context.Context, timeout time.Dur
 	}
 	defer rows.Close()
 
-	docs := make([]*domains.Document, 0)
+	docs := make([]domains.Document, 0)
 	for rows.Next() {
-		doc := new(domains.Document)
+		doc := domains.Document{}
 		if err := rows.Scan(
 			&doc.ID,
 			&doc.UserID,

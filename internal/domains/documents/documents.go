@@ -16,6 +16,7 @@ import (
 type Service struct {
 	MaxFileSize int64
 
+	usersRepo      domains.UsersRepo
 	documentsRepo  domains.DocumentsRepo
 	filesRepo      domains.FilesRepo
 	documentsCache *lrucache.LRUCache[string]
@@ -25,6 +26,7 @@ type Service struct {
 
 func NewService(
 	maxFileSize int64,
+	usersRepo domains.UsersRepo,
 	documentsRepo domains.DocumentsRepo,
 	filesRepo domains.FilesRepo,
 	documentsCache *lrucache.LRUCache[string],
@@ -33,6 +35,7 @@ func NewService(
 ) *Service {
 	return &Service{
 		MaxFileSize:    maxFileSize,
+		usersRepo:      usersRepo,
 		documentsRepo:  documentsRepo,
 		filesRepo:      filesRepo,
 		documentsCache: documentsCache,
@@ -167,4 +170,30 @@ func (s *Service) DeleteDocumentByID(ctx context.Context, userID int, documentID
 	}
 
 	return nil
+}
+
+func (s *Service) GetDocumentsList(ctx context.Context, userID int, params *domains.ListParams) (*domains.DocumentsList, error) {
+	if params.Login != "" {
+		user, err := s.usersRepo.GetUserByLogin(ctx, params.Login)
+		if err != nil {
+			return nil, errs.NewStack(err)
+		}
+		userID = user.ID
+	}
+
+	cacheData := s.listsCache.Get(userID)
+
+	list, ok := cacheData.(*domains.DocumentsList)
+	if ok {
+		return list, nil
+	}
+
+	docs, err := s.documentsRepo.GetDocsList(ctx, userID, params.Limit, params.Key, params.Value, params.WithFilter)
+	if err != nil {
+		return nil, errs.NewStack(err)
+	}
+	list = &domains.DocumentsList{Docs: docs}
+	s.listsCache.Put(userID, list)
+
+	return list, nil
 }

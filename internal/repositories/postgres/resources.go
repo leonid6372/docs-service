@@ -12,6 +12,7 @@ import (
 var (
 	ErrLoginDuplicate = errors.New("login duplicate ")
 	ErrNotFound       = errors.New("not found")
+	ErrFilterKey      = errors.New("invalid filter key")
 )
 
 type User struct {
