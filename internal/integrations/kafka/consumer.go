@@ -7,18 +7,21 @@ import (
 	"github.com/IBM/sarama"
 	"go.uber.org/zap"
 
-	"github.com/leonid6372/docs-service/internal/domains"
 	"github.com/leonid6372/docs-service/pkg/errs"
 	"github.com/leonid6372/docs-service/pkg/log"
+	"github.com/leonid6372/docs-service/pkg/lrucache"
 )
 
 type Consumer struct {
-	DocumentsRepo domains.DocumentsRepo
+	DocumentsCache *lrucache.LRUCache[string]
+	ListsCache     *lrucache.LRUCache[int]
 
 	group sarama.ConsumerGroup
 }
 
-func NewKafkaConsumer(ctx context.Context, brokers []string, documentsRepo domains.DocumentsRepo) (*Consumer, error) {
+func NewKafkaConsumer(
+	ctx context.Context, brokers []string, documentsCache *lrucache.LRUCache[string], listsCache *lrucache.LRUCache[int],
+) (*Consumer, error) {
 	config := sarama.NewConfig()
 	config.Consumer.Return.Errors = true
 	config.Consumer.Offsets.AutoCommit.Enable = false
@@ -31,7 +34,7 @@ func NewKafkaConsumer(ctx context.Context, brokers []string, documentsRepo domai
 		return nil, errs.NewStack(err)
 	}
 
-	return &Consumer{group: group, DocumentsRepo: documentsRepo}, nil
+	return &Consumer{group: group, DocumentsCache: documentsCache, ListsCache: listsCache}, nil
 }
 
 func (c *Consumer) Start(ctx context.Context, topics []string, handler sarama.ConsumerGroupHandler) {

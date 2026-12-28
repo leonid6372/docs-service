@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"time"
 
 	"github.com/aws/aws-sdk-go/service/s3"
 	"github.com/minio/minio-go/v7"
@@ -55,8 +54,6 @@ func (s *S3) CreateBucketIfNotExists(ctx context.Context, destinationBucket stri
 }
 
 func (s *S3) UploadFile(ctx context.Context, fileDesc *UploadFileData) (*StoredFileDef, error) {
-	createdAt := time.Now().Unix()
-
 	info, err := s.minio.PutObject(
 		ctx, fileDesc.Bucket, fileDesc.TargetFilePath,
 		fileDesc.Reader, fileDesc.Size, minio.PutObjectOptions{})
@@ -84,10 +81,9 @@ func (s *S3) UploadFile(ctx context.Context, fileDesc *UploadFileData) (*StoredF
 
 	fullPath := strings.Split(fileDesc.TargetFilePath, "/")
 	return &StoredFileDef{
-		Name:      fullPath[len(fullPath)-1],
-		Path:      fmt.Sprintf("/%s/%s", info.Bucket, info.Location),
-		Etag:      info.ETag,
-		CreatedAt: createdAt,
+		Name: fullPath[len(fullPath)-1],
+		Path: fmt.Sprintf("/%s/%s", info.Bucket, info.Location),
+		Etag: info.ETag,
 	}, nil
 }
 

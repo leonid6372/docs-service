@@ -1,9 +1,11 @@
 package postgres
 
 import (
+	"encoding/json"
 	"errors"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/leonid6372/docs-service/internal/domains"
 )
 
@@ -39,5 +41,37 @@ func (s *Session) ToDomain() *domains.Session {
 		TokenDigest: s.TokenDigest,
 		UserID:      s.UserID,
 		ExpiresAt:   s.ExpiresAt,
+	}
+}
+
+type Document struct {
+	ID        uuid.UUID       `db:"id"`
+	UserID    int             `db:"user_id"`
+	Name      string          `db:"name"`
+	IsPublic  bool            `db:"is_public"`
+	IsFile    bool            `db:"is_file"`
+	Size      int64           `db:"size"`
+	Mime      string          `db:"mime"`
+	Etag      string          `db:"etag"`
+	JSONBody  json.RawMessage `db:"json_body"`
+	Status    string          `db:"status"`
+	CreatedAt time.Time       `db:"created_at"`
+	Grant     []int           `db:"-"`
+}
+
+func (d *Document) ToDomain() *domains.Document {
+	return &domains.Document{
+		ID:        d.ID,
+		UserID:    d.UserID,
+		Name:      d.Name,
+		IsPublic:  d.IsPublic,
+		IsFile:    d.IsFile,
+		Size:      d.Size,
+		Mime:      d.Mime,
+		Etag:      d.Etag,
+		JSONBody:  d.JSONBody,
+		Status:    d.Status,
+		CreatedAt: d.CreatedAt,
+		Grant:     d.Grant,
 	}
 }

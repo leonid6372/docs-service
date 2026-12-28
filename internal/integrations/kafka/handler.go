@@ -6,17 +6,19 @@ import (
 	"github.com/IBM/sarama"
 	"go.uber.org/zap"
 
-	"github.com/leonid6372/docs-service/internal/domains"
 	"github.com/leonid6372/docs-service/pkg/log"
+	"github.com/leonid6372/docs-service/pkg/lrucache"
 )
 
 type handler struct {
-	documentsRepo domains.DocumentsRepo
+	documentsCache *lrucache.LRUCache[string]
+	listsCache     *lrucache.LRUCache[int]
 }
 
-func NewHandler(documentsRepo domains.DocumentsRepo) sarama.ConsumerGroupHandler {
+func NewHandler(documentsCache *lrucache.LRUCache[string], listsCache *lrucache.LRUCache[int]) sarama.ConsumerGroupHandler {
 	return &handler{
-		documentsRepo: documentsRepo,
+		documentsCache: documentsCache,
+		listsCache:     listsCache,
 	}
 }
 
@@ -37,19 +39,39 @@ func (h *handler) ConsumeClaim(sess sarama.ConsumerGroupSession, claim sarama.Co
 				return nil
 			}
 
-			log.Info("kafka consumed event", zap.String("value", string(msg.Value)))
+			topic := msg.Topic
+
+			log.Info("kafka consumed event", zap.String("topic", topic), zap.String("value", string(msg.Value)))
 
 			sess.MarkMessage(msg, "")
 
-			cleanUpCache := new(cleanUpCache)
+			switch topic {
+			case KafkaTopicCleanUpDocumentsCache:
+				cleanUpCache := new(cleanUpDocumentsCache)
 
-			err := json.Unmarshal(msg.Value, cleanUpCache)
-			if err != nil {
-				log.Error("failed to parse notification from kafka", zap.Error(err))
-				continue
+				err := json.Unmarshal(msg.Value, cleanUpCache)
+				if err != nil {
+					log.Error("failed to parse notification from kafka", zap.Error(err))
+					continue
+				}
+
+				for _, id := range cleanUpCache.DocumentIDs {
+					h.documentsCache.Delete(id.String())
+				}
+
+			case KafkaTopicCleanUpListsCache:
+				cleanUpCache := new(cleanUpListsCache)
+
+				err := json.Unmarshal(msg.Value, cleanUpCache)
+				if err != nil {
+					log.Error("failed to parse notification from kafka", zap.Error(err))
+					continue
+				}
+
+				for _, id := range cleanUpCache.UserIDs {
+					h.listsCache.Delete(id)
+				}
 			}
-
-			h.documentsRepo.CleanUpCacheByDocumentIDs(sess.Context(), cleanUpCache.DocumentIDs)
 
 			sess.Commit()
 

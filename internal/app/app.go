@@ -10,6 +10,7 @@ import (
 
 	"github.com/leonid6372/docs-service/internal/config"
 	"github.com/leonid6372/docs-service/internal/domains/documents"
+	"github.com/leonid6372/docs-service/internal/domains/scheduler"
 	"github.com/leonid6372/docs-service/internal/domains/sessions"
 	"github.com/leonid6372/docs-service/internal/domains/users"
 	"github.com/leonid6372/docs-service/internal/http"
@@ -29,6 +30,7 @@ type App struct {
 	postgresPool *pgxpool.Pool
 	producer     *kafka.AsyncProducer
 	consumer     *kafka.Consumer
+	scheduler    *scheduler.Scheduler
 }
 
 func Initialize(ctx context.Context) *App {
@@ -59,39 +61,45 @@ func Initialize(ctx context.Context) *App {
 		log.Fatal("migrations up failed", zap.Error(err))
 	}
 
-	cache, err := lrucache.NewLRUCache(cfg.App.CacheSize)
-	if err != nil {
-		log.Fatal("cache init failed", zap.Error(err))
-	}
-
 	usersRepo := postgres.NewUsersRepo(postgresPool)
 	sessionsRepo := postgres.NewSessionsRepo(postgresPool)
-	documentsRepo := postgres.NewDocumentsRepo(postgresPool, cache)
+	documentsRepo := postgres.NewDocumentsRepo(postgresPool)
 
 	minio, err := minio.NewS3(cfg.MinIO)
 	if err != nil {
 		log.Fatal("minio init failed", zap.Error(err))
 	}
 
-	documentsStore := s3.NewDocumentsStore(minio, cfg.MinIO.Bucket)
+	filesRepo := s3.NewFilesRepo(minio, cfg.MinIO.Bucket)
+
+	documentsCache, err := lrucache.NewLRUCache[string](cfg.App.CacheSize)
+	if err != nil {
+		log.Fatal("cache init failed", zap.Error(err))
+	}
+	listsCache, err := lrucache.NewLRUCache[int](cfg.App.CacheSize)
+	if err != nil {
+		log.Fatal("cache init failed", zap.Error(err))
+	}
 
 	kafkaBrokers := []string{fmt.Sprintf("%s:%d", cfg.Kafka.Host, cfg.Kafka.Port)}
 	producer, err := kafka.NewKafkaAsyncProducer(ctx, kafkaBrokers)
 	if err != nil {
 		log.Fatal("kafka producer init failed", zap.Error(err))
 	}
-	consumer, err := kafka.NewKafkaConsumer(ctx, kafkaBrokers, documentsRepo)
+	consumer, err := kafka.NewKafkaConsumer(ctx, kafkaBrokers, documentsCache, listsCache)
 	if err != nil {
 		log.Fatal("kafka consumer init failed", zap.Error(err))
 	}
 
 	usersService := users.NewService(usersRepo)
 	sessionsService := sessions.NewService(cfg.App.AdminToken, cfg.App.TokenTTL, sessionsRepo)
-	documentsService := documents.NewService(documentsRepo, documentsStore, producer)
+	documentsService := documents.NewService(cfg.App.MaxFileSize, documentsRepo, filesRepo, documentsCache, listsCache, producer)
 
 	handlers := handlers.NewHandlers(usersService, sessionsService, documentsService)
 
 	server := http.NewServer(ctx, fmt.Sprintf("%s:%d", cfg.HTTPServer.Host, cfg.HTTPServer.Port), sessionsService, handlers)
+
+	scheduler := scheduler.NewScheduler(cfg.App.UploadTimeout, documentsRepo, filesRepo)
 
 	return &App{
 		cfg:          cfg,
@@ -99,6 +107,7 @@ func Initialize(ctx context.Context) *App {
 		postgresPool: postgresPool,
 		producer:     producer,
 		consumer:     consumer,
+		scheduler:    scheduler,
 	}
 }
 
@@ -106,23 +115,26 @@ func (a *App) Start(ctx context.Context) {
 	log.Info("app starting...")
 
 	go func() {
-		log.Info("(1/3) http server started")
+		log.Info("(1/4) http server started")
 		if err := a.server.Start(); err != nil {
 			log.Fatal("failed to start http server", zap.Error(err))
 		}
 	}()
 
 	go func() {
-		log.Info("(2/3) kafka consumer started")
+		log.Info("(2/4) kafka consumer started")
 		a.consumer.Start(
-			ctx, []string{a.cfg.Kafka.Topic}, kafka.NewHandler(a.consumer.DocumentsRepo),
+			ctx, a.cfg.Kafka.Topics, kafka.NewHandler(a.consumer.DocumentsCache, a.consumer.ListsCache),
 		)
 	}()
 
 	go func() {
-		log.Info("(3/3) kafka producer started")
+		log.Info("(3/4) kafka producer started")
 		a.producer.Start(ctx)
 	}()
+
+	go a.scheduler.StartCleaning(ctx)
+	log.Info("(4/4) scheduler started")
 }
 
 func (a *App) Stop() {

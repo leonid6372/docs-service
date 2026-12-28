@@ -3,10 +3,15 @@ package domains
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"time"
 
 	"github.com/google/uuid"
+)
+
+const (
+	DocumentStatusUploading = "UPLOADING"
+	DocumentStatusOK        = "OK"
+	DocumentStatusFailed    = "FAILED"
 )
 
 type Document struct {
@@ -18,23 +23,29 @@ type Document struct {
 	Size      int64           `json:"size"`
 	Mime      string          `json:"mime"` // content-type
 	Etag      string          `json:"etag"`
+	File      []byte          `json:"-"`
 	JSONBody  json.RawMessage `json:"jsonBody"`
-	Grant     []string        `json:"grant"`
+	Status    string          `json:"status"`
+	Grant     []int           `json:"grant"`
 	CreatedAt time.Time       `json:"createdAt"`
 }
 
 type DocumentsRepo interface {
-	CreateDocument(ctx context.Context, document *Document) error
-	GetDocumentByID(ctx context.Context, userID int, documentID uuid.UUID) (*Document, error)
+	// CreateJSONDocument write data about document in postgres with OK status.
+	CreateJSONDocument(ctx context.Context, document *Document) error
+	// CreateFileDocument write data about document in postgres with UPLOADING status.
+	CreateFileDocument(ctx context.Context, document *Document) error
+	UpdateDocumentEtagAndStatus(ctx context.Context, id uuid.UUID, etag, status string) error
+	GetDocumentByID(ctx context.Context, id uuid.UUID) (*Document, error)
 	//GetDocumentMetaByID(ctx context.Context, id uuid.UUID) (*Document, error)
 	GetDocumentsList(ctx context.Context, login, filterKey, filterValue string, limit int) ([]*Document, error)
 	//GetDocumentsListMeta(ctx context.Context, login, filterKey, filterValue string, limit int) ([]*Document, error)
 	DeleteDocumentByID(ctx context.Context, userID int, documentID uuid.UUID) error
-	CleanUpCacheByDocumentIDs(ctx context.Context, ids []uuid.UUID)
 }
 
-type DocumentsStore interface {
-	UploadDocument(ctx context.Context, name string, size int64, file io.ReadCloser) (string, error)
-	DownloadDocument(ctx context.Context) (io.ReadCloser, error)
-	GetDocumentMeta(ctx context.Context, filename string) error
+type FilesRepo interface {
+	// UploadFile uploads file and return etag value.
+	UploadFile(ctx context.Context, document *Document) (string, error)
+	DownloadFile(ctx context.Context, id uuid.UUID) ([]byte, error)
+	GetFileMeta(ctx context.Context, filename string) (*Document, error)
 }

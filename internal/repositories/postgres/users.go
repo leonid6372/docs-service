@@ -25,12 +25,7 @@ func NewUsersRepo(pool *pgxpool.Pool) domains.UsersRepo {
 func (r *usersRepo) CreateUser(ctx context.Context, user *domains.User) error {
 	query := `INSERT INTO users (login, password_hash) VALUES ($1, $2)`
 
-	_, err := r.psql.Exec(
-		ctx,
-		query,
-		user.Login,
-		user.PasswordHash,
-	)
+	_, err := r.psql.Exec(ctx, query, user.Login, user.PasswordHash)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return errs.NewStack(ErrLoginDuplicate)

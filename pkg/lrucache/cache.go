@@ -5,51 +5,40 @@ import (
 	"sync"
 )
 
-type node struct {
-	prev, next *node
-	key        string
+type node[K comparable] struct {
+	prev, next *node[K]
+	key        K
 	value      any
 }
 
-type LRUCache struct {
-	head, tail *node
-	mp         map[string]*node
+type LRUCache[K comparable] struct {
+	head, tail *node[K]
+	mp         map[K]*node[K]
 	capacity   int
 	mu         sync.Mutex
 }
 
-func NewLRUCache(capacity int) (*LRUCache, error) {
+func NewLRUCache[K comparable](capacity int) (*LRUCache[K], error) {
 	if capacity <= 0 {
 		return nil, fmt.Errorf("invalid capacity: %d", capacity)
 	}
 
-	head := node{
-		prev:  nil,
-		next:  nil,
-		key:   "",
-		value: nil,
-	}
-
-	tail := node{
-		prev:  nil,
-		next:  nil,
-		key:   "",
-		value: nil,
-	}
+	head := node[K]{}
+	tail := node[K]{}
 
 	head.next = &tail
 	tail.prev = &head
-	return &LRUCache{
+	return &LRUCache[K]{
 		head:     &head,
 		tail:     &tail,
-		mp:       make(map[string]*node),
+		mp:       make(map[K]*node[K]),
 		capacity: capacity,
 		mu:       sync.Mutex{},
 	}, nil
 }
 
 // Return the value of the key if the key exists, otherwise return nil.
-func (c *LRUCache) Get(key string) any {
+func (c *LRUCache[K]) Get(key K) any {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -63,7 +52,7 @@ func (c *LRUCache) Get(key string) any {
 	return nil
 }
 
-func (c *LRUCache) Put(key string, value any) {
+func (c *LRUCache[K]) Put(key K, value any) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -75,15 +64,13 @@ func (c *LRUCache) Put(key string, value any) {
 		c.remove(c.tail.prev)
 	}
 
-	c.insert(&node{
-		prev:  nil,
-		next:  nil,
+	c.insert(&node[K]{
 		key:   key,
 		value: value,
 	})
 }
 
-func (c *LRUCache) Delete(key string) {
+func (c *LRUCache[K]) Delete(key K) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -92,13 +79,13 @@ func (c *LRUCache) Delete(key string) {
 	}
 }
 
-func (c *LRUCache) remove(node *node) {
+func (c *LRUCache[K]) remove(node *node[K]) {
 	delete(c.mp, node.key)
 	node.prev.next = node.next
 	node.next.prev = node.prev
 }
 
-func (c *LRUCache) insert(node *node) {
+func (c *LRUCache[K]) insert(node *node[K]) {
 	c.mp[node.key] = node
 	next := c.head.next
 	c.head.next = node

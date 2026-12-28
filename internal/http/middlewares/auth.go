@@ -12,7 +12,7 @@ import (
 	"github.com/leonid6372/docs-service/internal/repositories/postgres"
 )
 
-const userIDKey = "userID"
+const UserIDKey = "userID"
 
 func AuthMW(sessions *sessions.Service) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
@@ -33,14 +33,14 @@ func AuthMW(sessions *sessions.Service) echo.MiddlewareFunc {
 				return responses.ErrorFrom(c, apperrs.ErrUnauthorized)
 			}
 			if err != nil {
-				return responses.ErrorFrom(c, apperrs.ErrInternal)
+				responses.ErrorFrom(c, err)
 			}
 
 			if isExpired {
 				return responses.ErrorFrom(c, apperrs.ErrTokenExpired)
 			}
 
-			c.Set(userIDKey, userID)
+			c.Set(UserIDKey, userID)
 
 			return next(c)
 		}

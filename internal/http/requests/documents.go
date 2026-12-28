@@ -11,12 +11,12 @@ type CreateDocumentForm struct {
 }
 
 type DocumentMeta struct {
-	Name     string   `json:"name"`
-	IsFile   bool     `json:"file"`
-	IsPublic bool     `json:"public"`
-	Token    string   `json:"token"`
-	Mime     string   `json:"mime"`
-	Grant    []string `json:"grant"`
+	Name     string `json:"name"`
+	IsFile   bool   `json:"file"`
+	IsPublic bool   `json:"public"`
+	Token    string `json:"token"`
+	Mime     string `json:"mime"`
+	Grant    []int  `json:"grant"`
 }
 
 func (m *CreateDocumentForm) Validate() error {

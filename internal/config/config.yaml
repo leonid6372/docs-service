@@ -2,6 +2,7 @@ app:
   admin_token: token
   token_ttl: 3600
   cache_size: 20
+  upload_timeout: 1h
   max_file_size: 60
 
 http_server:
@@ -29,4 +30,6 @@ minio:
 kafka:
   host: localhost
   port: 9092
-  topic: docs-cleanup-cache
+  topics:
+    - docs-cleanup-documents-cache
+    - docs-cleanup-lists-cache
