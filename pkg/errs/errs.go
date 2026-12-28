@@ -34,7 +34,7 @@ func NewStack(err error) error {
 
 	var errWT errorWithTrace
 
-	// Add trace only once
+	// add trace only once
 	if errors.As(err, &errWT) {
 		return err
 	}
@@ -44,10 +44,14 @@ func NewStack(err error) error {
 	log.SetOutput(os.Stderr)
 	log.Print(time.Now().Format(time.RFC3339), " ERROR\t", err, "\t", stack)
 
-	return &errorWithTrace{
+	return errorWithTrace{
 		error: err,
 		trace: stack,
 	}
+}
+
+func (e errorWithTrace) Unwrap() error {
+	return e.error
 }
 
 func stackTrace(skip int) stack {

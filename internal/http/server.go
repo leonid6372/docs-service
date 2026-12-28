@@ -26,24 +26,25 @@ func NewServer(parentCtx context.Context, addr string, sessionsService *sessions
 	ctx := context.WithoutCancel(parentCtx)
 
 	e := echo.New()
-
+	e.HideBanner = true
 	e.Validator = new(requests.Validator)
 
-	e.Add(http.MethodPost, "/api/register", h.Register)
-	e.Add(http.MethodPost, "/api/auth", h.Login)
-	e.Add(http.MethodPost, "/auth/:token", h.Logout)
+	apiRoutes := e.Group("/api")
 
-	authRoutes := e.Group("/api")
-	authRoutes.Use(middlewares.Auth(sessionsService))
+	apiRoutes.Add(http.MethodPost, "/register", h.Register)
+	apiRoutes.Add(http.MethodPost, "/auth", h.Login)
+	apiRoutes.Add(http.MethodPost, "/auth/:token", h.Logout)
 
-	authRoutes.Add(http.MethodPost, "/docs", h.CreateDocument)
-	authRoutes.Add(http.MethodGet, "/docs/:id", h.GetDocumentByID)
-	authRoutes.Add(http.MethodHead, "/docs/:id", h.GetDocumentMetaByID)
+	authMW := middlewares.AuthMW(sessionsService)
 
-	authRoutes.Add(http.MethodGet, "/docs", h.GetDocumentsList)
-	authRoutes.Add(http.MethodHead, "/docs", h.GetDocumentsListMeta)
+	apiRoutes.Add(http.MethodPost, "/docs", h.CreateDocument, authMW)
+	apiRoutes.Add(http.MethodGet, "/docs/:id", h.GetDocumentByID, authMW)
+	apiRoutes.Add(http.MethodHead, "/docs/:id", h.GetDocumentMetaByID, authMW)
 
-	authRoutes.Add(http.MethodDelete, "/docs/:id", h.DeleteDocumentByID)
+	apiRoutes.Add(http.MethodGet, "/docs", h.GetDocumentsList, authMW)
+	apiRoutes.Add(http.MethodHead, "/docs", h.GetDocumentsListMeta, authMW)
+
+	apiRoutes.Add(http.MethodDelete, "/docs/:id", h.DeleteDocumentByID, authMW)
 
 	return &Server{
 		ctx:  ctx,

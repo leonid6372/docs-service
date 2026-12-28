@@ -105,10 +105,12 @@ func Initialize(ctx context.Context) *App {
 func (a *App) Start(ctx context.Context) {
 	log.Info("app starting...")
 
-	if err := a.server.Start(); err != nil {
-		log.Fatal("failed to start http server", zap.Error(err))
-	}
-	log.Info("(1/3) http server started")
+	go func() {
+		log.Info("(1/3) http server started")
+		if err := a.server.Start(); err != nil {
+			log.Fatal("failed to start http server", zap.Error(err))
+		}
+	}()
 
 	go func() {
 		log.Info("(2/3) kafka consumer started")

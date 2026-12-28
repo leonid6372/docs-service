@@ -12,7 +12,7 @@ import (
 	"github.com/leonid6372/docs-service/internal/repositories/postgres"
 )
 
-func Auth(sessions *sessions.Service) echo.MiddlewareFunc {
+func AuthMW(sessions *sessions.Service) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
 			ctx := c.Request().Context()
