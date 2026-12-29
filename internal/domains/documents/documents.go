@@ -145,13 +145,13 @@ func (s *Service) DeleteDocumentByID(ctx context.Context, userID int, documentID
 		return apperrs.ErrForbidden
 	}
 
+	s.InvalidateDocument(document.ID)
+	s.InvalidateLists(document.UserID)
+
 	status := domains.DocumentStatusDeleting
 	if err := s.documentsRepo.UpdateDocumentEtagAndStatus(ctx, document.ID, nil, &status); err != nil {
 		return errs.NewStack(err)
 	}
-
-	s.InvalidateDocument(document.ID)
-	s.InvalidateLists(document.UserID)
 
 	if document.IsFile {
 		if err := s.filesRepo.DeleteFile(ctx, document.ID.String()); err != nil {

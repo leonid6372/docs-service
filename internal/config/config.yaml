@@ -16,6 +16,8 @@ postgres:
   username: admin
   password: 1111
   database: docs-service
+  max_conn_lifetime: 5m
+  max_conn_lifetime_jitter: 1m
   statement_timeout: "30000"
   lock_timeout: "5000"
   idle_in_transaction_session_timeout: "60000"
