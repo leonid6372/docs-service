@@ -159,7 +159,7 @@ func (s *Service) DeleteDocumentByID(ctx context.Context, userID int, documentID
 	}
 
 	if err := s.documentsRepo.DeleteDocumentByIDs(ctx, []uuid.UUID{document.ID}); err != nil {
-		errs.NewStack(err)
+		return errs.NewStack(err)
 	}
 
 	return nil
