@@ -29,7 +29,7 @@ type sessionStore struct {
 }
 
 func (s *sessionStore) GetSessionByDigest(context.Context, []byte) (*domains.Session, error) {
-	return &domains.Session{UserID: s.user, ExpiresAt: time.Now().Add(time.Hour)}, s.err
+	return &domains.Session{UserID: s.user, ExpiresAt: time.Now().UTC().Add(time.Hour)}, s.err
 }
 
 type store struct {

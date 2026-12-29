@@ -42,7 +42,7 @@ func NewStack(err error) error {
 	stack := stackTrace(traceSkip)
 
 	log.SetOutput(os.Stderr)
-	log.Print(time.Now().Format(time.RFC3339), " ERROR\t", err, "\t", stack)
+	log.Print(time.Now().UTC().Format(time.RFC3339), " ERROR\t", err, "\t", stack)
 
 	return errorWithTrace{
 		error: err,

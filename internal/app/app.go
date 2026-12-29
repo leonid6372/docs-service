@@ -148,19 +148,21 @@ func (a *App) Stop() {
 	if err := a.server.Stop(); err != nil {
 		log.Fatal("failed to stop http server", zap.Error(err))
 	}
-	log.Info("(1/4) http server stopped")
+	log.Info("(1/5) http server stopped")
 
 	a.workers.Wait()
+	log.Info("(2/5) scheduler stopped")
+
 	if err := a.producer.Stop(); err != nil {
 		log.Error("failed to stop kafka producer", zap.Error(err))
 	}
-	log.Info("(2/4) kafka producer stopped")
+	log.Info("(2/5) kafka producer stopped")
 
 	if err := a.consumer.Stop(); err != nil {
 		log.Error("failed to stop kafka consumer", zap.Error(err))
 	}
-	log.Info("(3/4) kafka consumer stopped")
+	log.Info("(3/5) kafka consumer stopped")
 
 	a.postgresPool.Close()
-	log.Info("(4/4) postgres stopped")
+	log.Info("(4/5) postgres stopped")
 }

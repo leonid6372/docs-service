@@ -188,6 +188,7 @@ func (s *Service) GetDocumentsList(ctx context.Context, userID int, params *doma
 	if err != nil {
 		return nil, errs.NewStack(err)
 	}
+
 	list := &domains.DocumentsList{Docs: docs}
 	if ownerID == userID {
 		s.listsCache.PutIfCurrent(ownerID, cachedList{params: *params, list: list}, generation)

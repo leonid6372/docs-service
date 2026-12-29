@@ -247,7 +247,7 @@ func (r *documentsRepo) DeleteDocumentByIDs(ctx context.Context, ids []uuid.UUID
 }
 
 func (r *documentsRepo) GetZombieDocuments(ctx context.Context, timeout time.Duration) ([]domains.Document, error) {
-	cutoff := time.Now().Add(-timeout)
+	cutoff := time.Now().UTC().Add(-timeout)
 
 	const query = `
 		SELECT
