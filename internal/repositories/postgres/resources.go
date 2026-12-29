@@ -13,6 +13,7 @@ var (
 	ErrLoginDuplicate = errors.New("login duplicate ")
 	ErrNotFound       = errors.New("not found")
 	ErrFilterKey      = errors.New("invalid filter key")
+	ErrDidNotOwnLock  = errors.New("did not own the lock")
 )
 
 type User struct {
