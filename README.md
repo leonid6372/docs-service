@@ -4,6 +4,8 @@ A Go stateless service for storing files and JSON documents. Documents can be pr
 
 PostgreSQL stores users, sessions, document metadata, and JSON content. MinIO stores files. Kafka delivers cache invalidation events between service instances.
 
+Every five minutes, each replica tries to acquire a PostgreSQL session advisory lock before recovering stalled uploads and deletions. If another replica holds the lock, the replica skips that run. Cleanup requires a direct PostgreSQL connection or session pooling.
+
 ## Run locally
 
 Run Docker Compose from the repository root.

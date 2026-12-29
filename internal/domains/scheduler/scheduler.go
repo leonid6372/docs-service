@@ -11,24 +11,31 @@ import (
 	"github.com/leonid6372/docs-service/pkg/log"
 )
 
+type CleanupLocker interface {
+	WithCleanupLock(ctx context.Context, run func()) error
+}
+
 type Scheduler struct {
 	uploadTimeout   time.Duration
-	invalidateLists func(int)
+	locker          CleanupLocker
 	documentsRepo   domains.DocumentsRepo
 	filesRepo       domains.FilesRepo
+	invalidateLists func(int)
 }
 
 func NewScheduler(
 	uploadTimeout time.Duration,
+	locker CleanupLocker,
 	documentsRepo domains.DocumentsRepo,
 	filesRepo domains.FilesRepo,
 	invalidateLists func(int),
 ) *Scheduler {
 	return &Scheduler{
 		uploadTimeout:   uploadTimeout,
-		invalidateLists: invalidateLists,
+		locker:          locker,
 		documentsRepo:   documentsRepo,
 		filesRepo:       filesRepo,
+		invalidateLists: invalidateLists,
 	}
 }
 
@@ -47,6 +54,15 @@ func (s *Scheduler) StartCleaning(ctx context.Context) {
 }
 
 func (s *Scheduler) clean(ctx context.Context) {
+	err := s.locker.WithCleanupLock(ctx, func() {
+		s.cleanDocuments(ctx)
+	})
+	if err != nil {
+		log.Error("cleanup lock failed", zap.Error(err))
+	}
+}
+
+func (s *Scheduler) cleanDocuments(ctx context.Context) {
 	documents, err := s.documentsRepo.GetZombieDocuments(ctx, s.uploadTimeout)
 	if err != nil {
 		log.Error("failed to get zombie documents", zap.Error(err))
