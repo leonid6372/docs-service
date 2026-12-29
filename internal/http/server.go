@@ -7,11 +7,13 @@ import (
 	"net/http"
 
 	"github.com/labstack/echo/v4"
+	echoSwagger "github.com/swaggo/echo-swagger"
 
 	"github.com/leonid6372/docs-service/internal/domains/sessions"
 	"github.com/leonid6372/docs-service/internal/http/handlers"
 	"github.com/leonid6372/docs-service/internal/http/middlewares"
 	"github.com/leonid6372/docs-service/internal/http/requests"
+	_ "github.com/leonid6372/docs-service/internal/http/swagger"
 	"github.com/leonid6372/docs-service/pkg/errs"
 )
 
@@ -28,6 +30,11 @@ func NewServer(parentCtx context.Context, addr string, sessionsService *sessions
 	e := echo.New()
 	e.HideBanner = true
 	e.Validator = new(requests.Validator)
+
+	e.GET("/swagger", func(c echo.Context) error {
+		return c.Redirect(http.StatusFound, "/swagger/index.html")
+	})
+	e.GET("/swagger/*", echoSwagger.WrapHandler)
 
 	apiRoutes := e.Group("/api")
 

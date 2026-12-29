@@ -6,6 +6,8 @@ import (
 	"github.com/leonid6372/docs-service/internal/domains/users"
 )
 
+//go:generate swag init --parseDependency --parseInternal --parseGoList -g ../../../cmd/app/main.go -o ../swagger
+
 type Handlers struct {
 	usersService     *users.Service
 	sessionsService  *sessions.Service

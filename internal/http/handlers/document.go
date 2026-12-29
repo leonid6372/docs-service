@@ -20,6 +20,20 @@ import (
 	"github.com/leonid6372/docs-service/internal/repositories/postgres"
 )
 
+// @Summary Stores a JSON document or an uploaded file.
+// @Tags Documents
+// @Description Send metadata as a JSON string in the meta field. Include exactly one of json or file.
+// @Description For uploads, use multipart/form-data and set file to true and mime to the file's media type in meta.
+// @Accept mpfd,x-www-form-urlencoded
+// @Produce json
+// @Param meta formData string true "JSON metadata with name, session token, file flag, optional public flag and grant list of user IDs" example({"name":"notes","token":"session-token","file":false,"public":false,"grant":[42]})
+// @Param json formData string false "JSON content, required when meta.file is false" example({"text":"Hello"})
+// @Param file formData file false "Single file, required when meta.file is true"
+// @Success 200 {object} object{data=object{json=any,file=string}} "Submitted JSON content or file name"
+// @Failure 400 {object} object{error=responses.errorBody} "Invalid form or upload exceeds the size limit"
+// @Failure 401 {object} object{error=responses.errorBody} "Missing, invalid or expired session token"
+// @Failure 500 {object} object{error=responses.errorBody} "Internal server error"
+// @Router /api/docs [post]
 func (h *Handlers) CreateDocument(c echo.Context) error {
 	ctx := c.Request().Context()
 	req := c.Request()
@@ -108,6 +122,26 @@ func (h *Handlers) CreateDocument(c echo.Context) error {
 	return responses.OK(c, nil, data)
 }
 
+// @Summary Returns a document or just its headers for HEAD requests.
+// @Tags Documents
+// @Description GET returns JSON content in the data field or raw file bytes with the stored media type.
+// @Description HEAD returns the same status and headers without a response body, including on errors.
+// @Accept json
+// @Produce json,octet-stream
+// @Param id path string true "Document ID" format(uuid)
+// @Param body body requests.TokenRequest true "Session token required for both GET and HEAD"
+// @Success 200 {object} object{data=any} "JSON document, raw file bytes, or headers only for HEAD"
+// @Header 200 {string} Content-Type "Document media type"
+// @Header 200 {string} ETag "Quoted entity tag"
+// @Header 200 {string} Last-Modified "Last modification time in HTTP date format"
+// @Header 200 {integer} Content-Length "File size in bytes for file documents"
+// @Failure 400 {object} object{error=responses.errorBody} "Invalid document UUID"
+// @Failure 401 {object} object{error=responses.errorBody} "Missing, invalid or expired session token"
+// @Failure 403 {object} object{error=responses.errorBody} "Access to the document denied"
+// @Failure 404 {object} object{error=responses.errorBody} "Document not found"
+// @Failure 500 {object} object{error=responses.errorBody} "Internal server error"
+// @Router /api/docs/{id} [get]
+// @Router /api/docs/{id} [head]
 func (h *Handlers) GetDocumentByID(c echo.Context) error {
 	userID := c.Get(middlewares.UserIDKey).(int)
 	head := c.Request().Method == http.MethodHead

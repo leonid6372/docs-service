@@ -112,6 +112,38 @@ func request(handler http.Handler, method, path, body string) *httptest.Response
 	return rec
 }
 
+func TestSwagger(t *testing.T) {
+	server := testServer(t, new(store), new(sessionStore))
+	get := func(path string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		server.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != status {
+			t.Fatalf("GET %s returned %d, want %d", path, rec.Code, status)
+		}
+		return rec
+	}
+
+	if location := get("/swagger", http.StatusFound).Header().Get("Location"); location != "/swagger/index.html" {
+		t.Errorf("GET %s redirected to %q", "/swagger", location)
+	}
+	if !strings.Contains(get("/swagger/index.html", http.StatusOK).Body.String(), "SwaggerUIBundle") {
+		t.Error("missing Swagger UI")
+	}
+	get("/swagger/swagger-ui-bundle.js", http.StatusOK)
+	get("/swagger/swagger-ui.css", http.StatusOK)
+
+	var spec struct {
+		Paths map[string]json.RawMessage `json:"paths"`
+	}
+	if err := json.Unmarshal(get("/swagger/doc.json", http.StatusOK).Body.Bytes(), &spec); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := spec.Paths["/api/auth/{token}"]; !ok {
+		t.Error("missing logout endpoint in Swagger specification")
+	}
+}
+
 func TestDocumentUpload(t *testing.T) {
 	const fileMeta = `{"name":"sample","file":true,"mime":"text/plain","token":"test"}`
 	const jsonMeta = `{"name":"sample","token":"test"}`
