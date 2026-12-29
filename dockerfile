@@ -1,17 +1,23 @@
-# build bin container
-FROM golang:1.26.4 AS build
+FROM golang:1.26-alpine AS build
 
 WORKDIR /docs-service
 
-COPY ./ ./
+COPY go.mod go.sum ./
+COPY cmd/app/*.go ./cmd/app/
+COPY --exclude=**/*.yaml internal/ ./internal/
+COPY pkg/ ./pkg/
 
-RUN CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -o ./app cmd/app/main.go
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -trimpath -o /app ./cmd/app
 
-# build container
-FROM alpine:latest
+FROM alpine:3.23 AS app
 
-COPY --from=build /docs-service/app ./
-COPY --from=build /docs-service/internal/config/config.yaml ./config.yaml
-COPY --from=build /docs-service/migrations/ ./migrations/
+RUN apk add --no-cache yq-go
+
+WORKDIR /srv
+
+COPY --from=build /app /app
+COPY migrations/ ./migrations/
 
 ENTRYPOINT ["/app"]

@@ -12,7 +12,14 @@ networks:
 
 services:
   app:
-    build: ./
+    build:
+      context: .
+      dockerfile: dockerfile
+      target: app
+    networks:
+      - local-network
+    ports:
+      - "127.0.0.1:8080:8080"
     restart: always
     depends_on:
       postgres:
@@ -23,8 +30,8 @@ services:
         condition: service_healthy
 
   zookeeper:
-    image: confluentinc/cp-zookeeper:7.0.1
-    container_name: zookeeper
+    image: confluentinc/cp-zookeeper:7.9.11
+    restart: unless-stopped
     networks:
       - local-network
     environment:
@@ -32,14 +39,14 @@ services:
       ZOOKEEPER_TICK_TIME: 2000
 
   broker:
-    image: confluentinc/cp-kafka:7.0.1
-    container_name: broker
+    image: confluentinc/cp-kafka:7.9.11
+    restart: unless-stopped
     deploy:
       replicas: 1
     networks:
       - local-network
     ports:
-      - "9092:9092"
+      - "127.0.0.1:9092:9092"
     depends_on:
       - zookeeper
     environment:
@@ -61,35 +68,32 @@ services:
       start_period: 30s
 
   kafka-ui:
-    image: provectuslabs/kafka-ui
-    container_name: kafka-ui
+    image: ghcr.io/kafbat/kafka-ui:v1.5.1
     networks:
       - local-network
     depends_on:
       broker:
         condition: service_healthy
     ports:
-      - "7777:8080"
+      - "127.0.0.1:7777:8080"
     restart: always
     environment:
-      - KAFKA_CLUSTERS_0_NAME=broker
-      - KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS=broker:29092
-      - KAFKA_CLUSTERS_0_ZOOKEEPER=zookeeper:2181
+      KAFKA_CLUSTERS_0_NAME: broker
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: 'broker:29092'
 
   postgres:
-    image: postgres:latest
-    container_name: postgres
+    image: postgres:16-alpine
     networks:
       - local-network
     restart: always
     environment:
-      - POSTGRES_USER=admin
-      - POSTGRES_PASSWORD=1111
-      - POSTGRES_DB=notification-processor
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORDE: 1111
+      POSTGRES_DB: docs-service
     ports:
-      - "5432:5432" 
+      - "127.0.0.1:5432:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U admin -d notification-processor"]
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
       interval: 10s
       retries: 5
       start_period: 30s
@@ -97,18 +101,22 @@ services:
 
   minio:
     image: minio/minio
-    container_name: minio
+    command: ["server", "/data", "--console-address", ":9001"]
+    volumes:
+      - minio-data:/data
+    secrets:
+      - minio_password
     restart: always
     networks:
       - local-network
     environment:
-      - MINIO_ROOT_USER=minio-root-user
-      - MINIO_ROOT_PASSWORD=minio-root-password
+      MINIO_ROOT_USER: minio-root-user
+      MINIO_ROOT_PASSWORD: minio-root-password
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/minio/health/ready"]
       interval: 10s
       timeout: 5s
       retries: 5
