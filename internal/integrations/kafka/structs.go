@@ -13,5 +13,5 @@ type CleanUpDocumentsCacheMsg struct {
 
 type CleanUpListsCacheMsg struct {
 	UserIDs []int `json:"userIds"`
-	ForAll  bool  `json:"for_all"`
+	ForAll  bool  `json:"forAll"`
 }

@@ -6,11 +6,11 @@ app:
   max_file_size: 60
 
 http_server:
-  host: localhost
+  host: 0.0.0.0
   port: 8080
 
 postgres:
-  host: localhost
+  host: postgres
   port: 5432
   schema: public
   username: admin
@@ -21,15 +21,15 @@ postgres:
   idle_in_transaction_session_timeout: "60000"
 
 minio:
-  host: localhost
+  host: minio
   port: 9000
   bucket: docs-service
   access_key: minio-root-user
   secret_key: minio-root-password
 
 kafka:
-  host: localhost
-  port: 9092
+  host: broker
+  port: 29092
   topics:
     - docs-cleanup-documents-cache
     - docs-cleanup-lists-cache
