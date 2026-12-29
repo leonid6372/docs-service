@@ -2,22 +2,14 @@ FROM golang:1.26-alpine AS build
 
 WORKDIR /docs-service
 
-COPY go.mod go.sum ./
-COPY cmd/app/*.go ./cmd/app/
-COPY --exclude=**/*.yaml internal/ ./internal/
-COPY pkg/ ./pkg/
+COPY ./ ./
 
-RUN --mount=type=cache,target=/go/pkg/mod \
-    --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go build -trimpath -o /app ./cmd/app
+RUN CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -o ./app cmd/app/main.go
 
 FROM alpine:3.23 AS app
 
-RUN apk add --no-cache yq-go
-
-WORKDIR /srv
-
-COPY --from=build /app /app
-COPY migrations/ ./migrations/
+COPY --from=build /docs-service/app ./
+COPY --from=build /docs-service/internal/config/config.yaml ./config.yaml
+COPY --from=build /docs-service/migrations/ ./migrations/
 
 ENTRYPOINT ["/app"]
