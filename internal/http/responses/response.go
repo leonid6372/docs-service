@@ -1,6 +1,7 @@
 package responses
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/labstack/echo/v4"
@@ -25,6 +26,9 @@ func OK(c echo.Context, resp, data any) error {
 }
 
 func Error(c echo.Context, status, code int, text string) error {
+	if c.Request().Method == http.MethodHead {
+		return c.NoContent(status)
+	}
 	return c.JSON(status, response{
 		Error: &errorBody{Code: code, Text: text},
 	})
@@ -38,8 +42,9 @@ type CodedError interface {
 }
 
 func ErrorFrom(c echo.Context, err error) error {
-	if codeErr, ok := err.(CodedError); ok {
+	var codeErr CodedError
+	if errors.As(err, &codeErr) {
 		return Error(c, codeErr.HTTPStatus(), codeErr.Code(), codeErr.Text())
 	}
-	return Error(c, http.StatusInternalServerError, 500, "nezhdanchik")
+	return Error(c, http.StatusInternalServerError, 500, "internal server error")
 }

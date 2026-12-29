@@ -62,7 +62,7 @@ type DocumentsRepo interface {
 	// UpdateDocumentEtagAndStatus updates only not nil values.
 	UpdateDocumentEtagAndStatus(ctx context.Context, id uuid.UUID, etag, status *string) error
 	GetDocumentByID(ctx context.Context, id uuid.UUID) (*Document, error)
-	GetDocsList(ctx context.Context, userID, limit int, key, value string, withFilter bool) ([]Doc, error)
+	GetDocsList(ctx context.Context, viewerID, ownerID, limit int, key, value string, withFilter bool) ([]Doc, error)
 	DeleteDocumentByIDs(ctx context.Context, ids []uuid.UUID) error
 	GetZombieDocuments(ctx context.Context, timeout time.Duration) ([]Document, error)
 }
@@ -71,6 +71,6 @@ type FilesRepo interface {
 	// UploadFile uploads file and return etag value.
 	UploadFile(ctx context.Context, document *Document) (string, error)
 	DownloadFile(ctx context.Context, id uuid.UUID) ([]byte, error)
-	FileExists(ctx context.Context, filename string) (bool, error)
+	FileETag(ctx context.Context, filename string) (etag string, exists bool, err error)
 	DeleteFile(ctx context.Context, filename string) error
 }

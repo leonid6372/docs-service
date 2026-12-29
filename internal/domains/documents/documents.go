@@ -5,13 +5,24 @@ import (
 	"slices"
 
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 
 	"github.com/leonid6372/docs-service/internal/domains"
 	"github.com/leonid6372/docs-service/internal/domains/apperrs"
 	"github.com/leonid6372/docs-service/internal/integrations/kafka"
 	"github.com/leonid6372/docs-service/pkg/errs"
+	"github.com/leonid6372/docs-service/pkg/log"
 	"github.com/leonid6372/docs-service/pkg/lrucache"
 )
+
+type publisher interface {
+	SendMessage(topic string, msg any) error
+}
+
+type cachedList struct {
+	params domains.ListParams
+	list   *domains.DocumentsList
+}
 
 type Service struct {
 	MaxFileSize int64
@@ -21,7 +32,7 @@ type Service struct {
 	filesRepo      domains.FilesRepo
 	documentsCache *lrucache.LRUCache[string]
 	listsCache     *lrucache.LRUCache[int]
-	kafkaProducer  *kafka.AsyncProducer
+	kafkaProducer  publisher
 }
 
 func NewService(
@@ -31,7 +42,7 @@ func NewService(
 	filesRepo domains.FilesRepo,
 	documentsCache *lrucache.LRUCache[string],
 	listsCache *lrucache.LRUCache[int],
-	kafkaPeoducer *kafka.AsyncProducer,
+	kafkaProducer publisher,
 ) *Service {
 	return &Service{
 		MaxFileSize:    maxFileSize,
@@ -40,23 +51,11 @@ func NewService(
 		filesRepo:      filesRepo,
 		documentsCache: documentsCache,
 		listsCache:     listsCache,
-		kafkaProducer:  kafkaPeoducer,
+		kafkaProducer:  kafkaProducer,
 	}
 }
 
 func (s *Service) CreateDocument(ctx context.Context, document *domains.Document) error {
-	cleanUpCacheMsg := &kafka.CleanUpListsCacheMsg{}
-	if document.IsPublic {
-		cleanUpCacheMsg.ForAll = true
-	} else {
-		cleanUpCacheMsg.UserIDs = append(cleanUpCacheMsg.UserIDs, document.UserID)
-		cleanUpCacheMsg.UserIDs = append(cleanUpCacheMsg.UserIDs, document.Grant...)
-	}
-
-	if err := s.kafkaProducer.SendMessage(kafka.KafkaTopicCleanUpListsCache, cleanUpCacheMsg); err != nil {
-		return errs.NewStack(err)
-	}
-
 	if !document.IsFile {
 		err := s.documentsRepo.CreateJSONDocument(ctx, document)
 		if err != nil {
@@ -73,60 +72,65 @@ func (s *Service) CreateDocument(ctx context.Context, document *domains.Document
 			return errs.NewStack(err)
 		}
 
-		status := domains.DocumentStatusOK
-		if err := s.documentsRepo.UpdateDocumentEtagAndStatus(ctx, document.ID, &document.Etag, &status); err != nil {
+		document.Status = domains.DocumentStatusOK
+		if err := s.documentsRepo.UpdateDocumentEtagAndStatus(ctx, document.ID, &document.Etag, &document.Status); err != nil {
 			return errs.NewStack(err)
 		}
 	}
 
+	s.InvalidateLists(document.UserID)
 	return nil
 }
 
+// Only the owner's own lists are cached. Other viewers always query their current grants.
+func (s *Service) InvalidateLists(ownerID int) {
+	s.listsCache.Delete(ownerID)
+	s.publish(kafka.KafkaTopicCleanUpListsCache, &kafka.CleanUpListsCacheMsg{UserIDs: []int{ownerID}})
+}
+
+func (s *Service) InvalidateDocument(documentID uuid.UUID) {
+	s.documentsCache.Delete(documentID.String())
+	s.publish(kafka.KafkaTopicCleanUpDocumentsCache, &kafka.CleanUpDocumentsCacheMsg{DocumentIDs: []uuid.UUID{documentID}})
+}
+
+func (s *Service) publish(topic string, message any) {
+	// The database change is already visible. A publish failure must not invite a duplicate write.
+	if err := s.kafkaProducer.SendMessage(topic, message); err != nil {
+		log.Error("cache invalidation failed", zap.String("topic", topic), zap.Error(err))
+	}
+}
+
 func (s *Service) GetDocumentByID(ctx context.Context, userID int, documentID uuid.UUID, isHead bool) (*domains.Document, error) {
-	cacheData := s.documentsCache.Get(documentID.String())
-
-	document, ok := cacheData.(*domains.Document)
-	if ok {
-		if !document.IsPublic && !slices.Contains(document.Grant, userID) && userID != document.UserID {
-			return nil, apperrs.ErrForbidden
+	key := documentID.String()
+	cached, generation := s.documentsCache.GetWithGeneration(key)
+	document, hit := cached.(*domains.Document)
+	if !hit {
+		var err error
+		document, err = s.documentsRepo.GetDocumentByID(ctx, documentID)
+		if err != nil {
+			return nil, errs.NewStack(err)
 		}
-
-		if isHead || !document.IsFile {
-			return document, nil
-		}
-
-		if document.IsFile && len(document.File) == 0 {
-			file, err := s.filesRepo.DownloadFile(ctx, documentID)
-			if err != nil {
-				return nil, errs.NewStack(err)
-			}
-			document.File = file
-		}
-
-		s.documentsCache.Put(document.ID.String(), document)
-		return document, nil
 	}
 
-	document, err := s.documentsRepo.GetDocumentByID(ctx, documentID)
-	if err != nil {
-		return nil, errs.NewStack(err)
-	}
-
-	if !document.IsPublic && !slices.Contains(document.Grant, userID) && userID != document.UserID {
+	if !document.IsPublic && userID != document.UserID && !slices.Contains(document.Grant, userID) {
 		return nil, apperrs.ErrForbidden
 	}
 
-	if isHead || !document.IsFile {
-		s.documentsCache.Put(document.ID.String(), document)
-		return document, nil
+	if !isHead && document.IsFile && document.File == nil {
+		file, err := s.filesRepo.DownloadFile(ctx, documentID)
+		if err != nil {
+			return nil, errs.NewStack(err)
+		}
+		// A previous HEAD may have cached this metadata. Other requests can still be reading it.
+		full := *document
+		full.File = file
+		document = &full
+		hit = false
 	}
 
-	document.File, err = s.filesRepo.DownloadFile(ctx, documentID)
-	if err != nil {
-		return nil, errs.NewStack(err)
+	if !hit {
+		s.documentsCache.PutIfCurrent(key, document, generation)
 	}
-
-	s.documentsCache.Put(document.ID.String(), document)
 	return document, nil
 }
 
@@ -136,24 +140,8 @@ func (s *Service) DeleteDocumentByID(ctx context.Context, userID int, documentID
 		return errs.NewStack(err)
 	}
 
-	if !slices.Contains(document.Grant, userID) && userID != document.UserID {
+	if userID != document.UserID {
 		return apperrs.ErrForbidden
-	}
-
-	cleanUpListsCacheMsg := &kafka.CleanUpListsCacheMsg{}
-	if document.IsPublic {
-		cleanUpListsCacheMsg.ForAll = true
-	} else {
-		cleanUpListsCacheMsg.UserIDs = append(cleanUpListsCacheMsg.UserIDs, document.UserID)
-		cleanUpListsCacheMsg.UserIDs = append(cleanUpListsCacheMsg.UserIDs, document.Grant...)
-	}
-	if err := s.kafkaProducer.SendMessage(kafka.KafkaTopicCleanUpListsCache, cleanUpListsCacheMsg); err != nil {
-		return errs.NewStack(err)
-	}
-
-	cleanUpDocsCacheMsg := &kafka.CleanUpDocumentsCacheMsg{DocumentIDs: []uuid.UUID{document.ID}}
-	if err := s.kafkaProducer.SendMessage(kafka.KafkaTopicCleanUpDocumentsCache, cleanUpDocsCacheMsg); err != nil {
-		return errs.NewStack(err)
 	}
 
 	status := domains.DocumentStatusDeleting
@@ -161,8 +149,13 @@ func (s *Service) DeleteDocumentByID(ctx context.Context, userID int, documentID
 		return errs.NewStack(err)
 	}
 
-	if err := s.filesRepo.DeleteFile(ctx, document.ID.String()); err != nil {
-		return errs.NewStack(err)
+	s.InvalidateDocument(document.ID)
+	s.InvalidateLists(document.UserID)
+
+	if document.IsFile {
+		if err := s.filesRepo.DeleteFile(ctx, document.ID.String()); err != nil {
+			return errs.NewStack(err)
+		}
 	}
 
 	if err := s.documentsRepo.DeleteDocumentByIDs(ctx, []uuid.UUID{document.ID}); err != nil {
@@ -173,27 +166,32 @@ func (s *Service) DeleteDocumentByID(ctx context.Context, userID int, documentID
 }
 
 func (s *Service) GetDocumentsList(ctx context.Context, userID int, params *domains.ListParams) (*domains.DocumentsList, error) {
+	ownerID := userID
 	if params.Login != "" {
 		user, err := s.usersRepo.GetUserByLogin(ctx, params.Login)
 		if err != nil {
 			return nil, errs.NewStack(err)
 		}
-		userID = user.ID
+		ownerID = user.ID
 	}
 
-	cacheData := s.listsCache.Get(userID)
-
-	list, ok := cacheData.(*domains.DocumentsList)
-	if ok {
-		return list, nil
+	var generation uint64
+	if ownerID == userID {
+		var cached any
+		cached, generation = s.listsCache.GetWithGeneration(ownerID)
+		if entry, ok := cached.(cachedList); ok && entry.params == *params {
+			return entry.list, nil
+		}
 	}
 
-	docs, err := s.documentsRepo.GetDocsList(ctx, userID, params.Limit, params.Key, params.Value, params.WithFilter)
+	docs, err := s.documentsRepo.GetDocsList(ctx, userID, ownerID, params.Limit, params.Key, params.Value, params.WithFilter)
 	if err != nil {
 		return nil, errs.NewStack(err)
 	}
-	list = &domains.DocumentsList{Docs: docs}
-	s.listsCache.Put(userID, list)
+	list := &domains.DocumentsList{Docs: docs}
+	if ownerID == userID {
+		s.listsCache.PutIfCurrent(ownerID, cachedList{params: *params, list: list}, generation)
+	}
 
 	return list, nil
 }

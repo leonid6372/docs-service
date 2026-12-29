@@ -11,7 +11,7 @@ type StoredFileDef struct {
 }
 
 type UploadFileData struct {
-	Reader         io.Reader
+	Reader         io.ReadSeeker
 	Bucket         string
 	Size           int64
 	TargetFilePath string

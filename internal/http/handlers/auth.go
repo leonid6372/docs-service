@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"github.com/labstack/echo/v4"
+	"golang.org/x/crypto/bcrypt"
 
 	"github.com/leonid6372/docs-service/internal/domains/apperrs"
 	"github.com/leonid6372/docs-service/internal/http/requests"
@@ -51,8 +52,11 @@ func (h *Handlers) Login(c echo.Context) error {
 	}
 
 	userID, err := h.usersService.CheckUserPassword(ctx, req.Login, req.Password)
-	if err != nil {
+	if errors.Is(err, postgres.ErrNotFound) || errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) {
 		return responses.ErrorFrom(c, apperrs.ErrUnauthorized)
+	}
+	if err != nil {
+		return responses.ErrorFrom(c, err)
 	}
 
 	token, err := h.sessionsService.CreateUserToken(ctx, userID)

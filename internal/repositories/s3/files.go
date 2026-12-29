@@ -44,6 +44,7 @@ func (r *filesRepo) DownloadFile(ctx context.Context, id uuid.UUID) ([]byte, err
 	if err != nil {
 		return nil, errs.NewStack(err)
 	}
+	defer rawFile.Close()
 
 	file, err := io.ReadAll(rawFile)
 	if err != nil {
@@ -53,13 +54,8 @@ func (r *filesRepo) DownloadFile(ctx context.Context, id uuid.UUID) ([]byte, err
 	return file, nil
 }
 
-func (r *filesRepo) FileExists(ctx context.Context, filename string) (bool, error) {
-	exists, err := r.s3.CheckFileExists(ctx, r.bucket, filename)
-	if err != nil {
-		return false, errs.NewStack(err)
-	}
-
-	return exists, nil
+func (r *filesRepo) FileETag(ctx context.Context, filename string) (string, bool, error) {
+	return r.s3.FileETag(ctx, r.bucket, filename)
 }
 
 func (r *filesRepo) DeleteFile(ctx context.Context, filename string) error {

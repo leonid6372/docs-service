@@ -50,8 +50,8 @@ func (r *LoginRequest) Validate() error {
 		return fmt.Errorf("empty login")
 	}
 
-	if r.Password == "" {
-		return fmt.Errorf("empty password")
+	if r.Password == "" || len(r.Password) > 72 {
+		return fmt.Errorf("invalid password length")
 	}
 
 	return nil

@@ -2,10 +2,10 @@ package kafka
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/IBM/sarama"
+	"github.com/google/uuid"
 	"go.uber.org/zap"
 
 	"github.com/leonid6372/docs-service/pkg/errs"
@@ -29,7 +29,7 @@ func NewKafkaConsumer(
 	config.Consumer.Offsets.AutoCommit.Enable = false
 
 	// unique group_id for each replica start
-	groupID := fmt.Sprintf("group-%d", time.Now().Unix())
+	groupID := "group-" + uuid.NewString()
 
 	group, err := sarama.NewConsumerGroup(brokers, groupID, config)
 	if err != nil {
@@ -40,14 +40,18 @@ func NewKafkaConsumer(
 }
 
 func (c *Consumer) Start(ctx context.Context, topics []string, handler sarama.ConsumerGroupHandler) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-
-		default:
-			if err := c.group.Consume(ctx, topics, handler); err != nil {
-				log.Error("kafka consume failed", zap.Error(err))
+	go func() {
+		for err := range c.group.Errors() {
+			log.Error("kafka consumer error", zap.Error(err))
+		}
+	}()
+	for ctx.Err() == nil {
+		if err := c.group.Consume(ctx, topics, handler); err != nil {
+			log.Error("kafka consume failed", zap.Error(err))
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Second):
 			}
 		}
 	}

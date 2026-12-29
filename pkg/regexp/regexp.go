@@ -16,7 +16,7 @@ var (
 )
 
 func ValidPassword(s string) bool {
-	if len(s) < 8 {
+	if len(s) < 8 || len(s) > 72 {
 		return false
 	}
 	return reUpper.MatchString(s) &&

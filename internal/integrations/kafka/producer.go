@@ -3,6 +3,7 @@ package kafka
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/IBM/sarama"
 	"go.uber.org/zap"
@@ -13,6 +14,7 @@ import (
 
 type AsyncProducer struct {
 	producer sarama.AsyncProducer
+	done     chan struct{}
 }
 
 func NewKafkaAsyncProducer(ctx context.Context, brokers []string) (*AsyncProducer, error) {
@@ -25,44 +27,36 @@ func NewKafkaAsyncProducer(ctx context.Context, brokers []string) (*AsyncProduce
 		return nil, errs.NewStack(err)
 	}
 
-	return &AsyncProducer{producer: producer}, nil
+	return &AsyncProducer{producer: producer, done: make(chan struct{})}, nil
 }
 
-func (p *AsyncProducer) Start(ctx context.Context) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-
-		case success := <-p.producer.Successes():
-			log.Info(
-				"message sent", zap.Int32("partition", success.Partition), zap.Int64("offset", success.Offset),
-			)
-
-		case err := <-p.producer.Errors():
-			log.Error("message sending error", zap.Error(err))
-		}
+func (p *AsyncProducer) Start() {
+	// In-flight requests may still enqueue messages during HTTP shutdown.
+	defer close(p.done)
+	for err := range p.producer.Errors() {
+		log.Error("message sending error", zap.Error(err))
 	}
 }
 
 func (p *AsyncProducer) Stop() error {
-	if err := p.producer.Close(); err != nil {
-		return errs.NewStack(err)
-	}
-
+	p.producer.AsyncClose()
+	<-p.done
 	return nil
 }
 
 func (p *AsyncProducer) SendMessage(topic string, msg any) error {
-	data, err := json.Marshal(&msg)
+	data, err := json.Marshal(msg)
 	if err != nil {
 		return errs.NewStack(err)
 	}
 
-	p.producer.Input() <- &sarama.ProducerMessage{
-		Topic: topic,
-		Value: sarama.ByteEncoder(data),
-	}
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
 
-	return nil
+	select {
+	case p.producer.Input() <- &sarama.ProducerMessage{Topic: topic, Value: sarama.ByteEncoder(data)}:
+		return nil
+	case <-timer.C:
+		return context.DeadlineExceeded
+	}
 }

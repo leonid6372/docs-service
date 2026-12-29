@@ -9,11 +9,11 @@ import (
 )
 
 type Config struct {
-	App        *App        `yaml:"app"`
-	HTTPServer *HTTPServer `yaml:"http_server"`
-	Postgres   *Postgres   `yaml:"postgres"`
-	MinIO      *MinIO      `yaml:"minio"`
-	Kafka      *Kafka      `yaml:"kafka"`
+	App        App        `yaml:"app"`
+	HTTPServer HTTPServer `yaml:"http_server"`
+	Postgres   Postgres   `yaml:"postgres"`
+	MinIO      MinIO      `yaml:"minio"`
+	Kafka      Kafka      `yaml:"kafka"`
 }
 
 type App struct {
@@ -70,5 +70,14 @@ func GetConfig(configPath string) *Config {
 		log.Fatal(err.Error())
 	}
 
+	if cfg.App.AdminToken == "" || cfg.MinIO.AccessKey == "" || cfg.MinIO.SecretKey == "" {
+		log.Fatal("admin token and MinIO credentials are required")
+	}
+	if cfg.App.TokenTTL <= 0 || cfg.App.UploadTimeout <= 0 || cfg.App.CacheSize <= 0 || cfg.App.MaxFileSize <= 0 {
+		log.Fatal("token TTL, upload timeout, cache size and file size must be positive")
+	}
+	if cfg.Postgres.Schema == "" || cfg.HTTPServer.Port <= 0 || len(cfg.Kafka.Topics) == 0 {
+		log.Fatal("PostgreSQL schema, HTTP port and Kafka topics are required")
+	}
 	return &cfg
 }
