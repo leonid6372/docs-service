@@ -45,14 +45,15 @@ func (c *Consumer) Start(ctx context.Context, topics []string, handler sarama.Co
 			log.Error("kafka consumer error", zap.Error(err))
 		}
 	}()
-	for ctx.Err() == nil {
+	for {
 		if err := c.group.Consume(ctx, topics, handler); err != nil {
 			log.Error("kafka consume failed", zap.Error(err))
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(time.Second):
-			}
+		}
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
 		}
 	}
 }

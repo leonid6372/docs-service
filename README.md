@@ -14,7 +14,7 @@ docker compose up --build -d
 
 The API runs at `http://localhost:8080/api`. Database migrations run automatically on startup.
 
-Open `http://localhost:8080/swagger` to browse the API.
+Open `http://localhost:8080/api/swagger` to browse the API.
 
 Docker generates the Swagger specification during the build. After changing the API, run `docker compose up --build -d app` to rebuild the app. `docker compose start` reuses the existing container.
 

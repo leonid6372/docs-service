@@ -31,12 +31,12 @@ func NewServer(parentCtx context.Context, addr string, sessionsService *sessions
 	e.HideBanner = true
 	e.Validator = new(requests.Validator)
 
-	e.GET("/swagger", func(c echo.Context) error {
+	apiRoutes := e.Group("/api")
+
+	apiRoutes.GET("/swagger", func(c echo.Context) error {
 		return c.Redirect(http.StatusFound, "/swagger/index.html")
 	})
-	e.GET("/swagger/*", echoSwagger.WrapHandler)
-
-	apiRoutes := e.Group("/api")
+	apiRoutes.GET("/swagger/*", echoSwagger.WrapHandler)
 
 	apiRoutes.Add(http.MethodPost, "/register", h.Register)
 	apiRoutes.Add(http.MethodPost, "/auth", h.Login)
