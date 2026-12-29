@@ -30,15 +30,17 @@ type HTTPServer struct {
 }
 
 type Postgres struct {
-	Host                   string `yaml:"host"`
-	Port                   int    `yaml:"port"`
-	Schema                 string `yaml:"schema"`
-	Username               string `yaml:"username"`
-	Password               string `yaml:"password"`
-	Database               string `yaml:"database"`
-	StatementTimeout       string `yaml:"statement_timeout"`                   // in milliseconds
-	LockTimeout            string `yaml:"lock_timeout"`                        // in milliseconds
-	IdleInTxSessionTimeout string `yaml:"idle_in_transaction_session_timeout"` // in milliseconds
+	Host                   string        `yaml:"host"`
+	Port                   int           `yaml:"port"`
+	Schema                 string        `yaml:"schema"`
+	Username               string        `yaml:"username"`
+	Password               string        `yaml:"password"`
+	Database               string        `yaml:"database"`
+	MaxConnLifetime        time.Duration `yaml:"max_conn_lifetime"`
+	MaxConnLifetimeJitter  time.Duration `yaml:"max_conn_lifetime_jitter"`
+	StatementTimeout       string        `yaml:"statement_timeout"`                   // in milliseconds
+	LockTimeout            string        `yaml:"lock_timeout"`                        // in milliseconds
+	IdleInTxSessionTimeout string        `yaml:"idle_in_transaction_session_timeout"` // in milliseconds
 }
 
 func (c *Config) GetPostgresURL() string {

@@ -50,6 +50,8 @@ func Initialize(ctx context.Context) *App {
 	if err != nil {
 		log.Fatal("postgres config parse failed", zap.Error(err))
 	}
+	postgresCfg.MaxConnLifetime = cfg.Postgres.MaxConnLifetime
+	postgresCfg.MaxConnLifetimeJitter = cfg.Postgres.MaxConnLifetimeJitter
 	postgresCfg.ConnConfig.RuntimeParams["statement_timeout"] = cfg.Postgres.StatementTimeout
 	postgresCfg.ConnConfig.RuntimeParams["lock_timeout"] = cfg.Postgres.LockTimeout
 	postgresCfg.ConnConfig.RuntimeParams["idle_in_transaction_session_timeout"] = cfg.Postgres.IdleInTxSessionTimeout
