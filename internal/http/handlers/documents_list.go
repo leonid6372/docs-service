@@ -13,6 +13,19 @@ import (
 	"github.com/leonid6372/docs-service/internal/repositories/postgres"
 )
 
+// @Summary Lists an owner's documents visible to the signed-in user.
+// @Tags Documents
+// @Description Omit login to list your own documents. For another login, only public documents and those shared with you are returned.
+// @Description To filter by exact match, supply both key and value. Supported keys are name, id (UUID) and created_at (RFC3339 timestamp).
+// @Accept json
+// @Produce json
+// @Param body body requests.ListRequest true "Session token and positive limit are required. Owner login and filter are optional."
+// @Success 200 {object} object{data=domains.DocumentsList} "Document metadata, newest first"
+// @Failure 400 {object} object{error=responses.errorBody} "Invalid request, limit or filter"
+// @Failure 401 {object} object{error=responses.errorBody} "Missing, invalid or expired session token"
+// @Failure 404 {object} object{error=responses.errorBody} "Document owner not found"
+// @Failure 500 {object} object{error=responses.errorBody} "Internal server error"
+// @Router /api/docs [get]
 func (h *Handlers) GetDocumentsList(c echo.Context) error {
 	ctx := c.Request().Context()
 	req := new(requests.ListRequest)
