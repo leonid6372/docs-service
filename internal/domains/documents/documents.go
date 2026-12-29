@@ -131,6 +131,7 @@ func (s *Service) GetDocumentByID(ctx context.Context, userID int, documentID uu
 	if !hit {
 		s.documentsCache.PutIfCurrent(key, document, generation)
 	}
+
 	return document, nil
 }
 
