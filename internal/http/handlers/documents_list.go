@@ -14,12 +14,16 @@ import (
 )
 
 func (h *Handlers) GetDocumentsList(c echo.Context) error {
-	userID := c.Get(middlewares.UserIDKey).(int)
 	ctx := c.Request().Context()
 	req := new(requests.ListRequest)
 
 	if err := c.Bind(req); err != nil {
 		return responses.ErrorFrom(c, apperrs.ErrRequestValidation)
+	}
+
+	userID, err := middlewares.Authenticate(c, h.sessionsService, req.Token)
+	if err != nil {
+		return responses.ErrorFrom(c, err)
 	}
 
 	if err := c.Validate(req); err != nil {
@@ -35,6 +39,9 @@ func (h *Handlers) GetDocumentsList(c echo.Context) error {
 		Value:      req.Value,
 		Limit:      req.Limit,
 	})
+	if errors.Is(err, postgres.ErrNotFound) {
+		return responses.ErrorFrom(c, apperrs.ErrNotFound)
+	}
 	if errors.Is(err, postgres.ErrFilterKey) {
 		return responses.ErrorFrom(c, apperrs.ErrFilterKey)
 	}

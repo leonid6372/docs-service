@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"sync"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
@@ -25,6 +26,8 @@ import (
 )
 
 type App struct {
+	cancel       context.CancelFunc
+	workers      sync.WaitGroup
 	cfg          *config.Config
 	server       *http.Server
 	postgresPool *pgxpool.Pool
@@ -65,7 +68,7 @@ func Initialize(ctx context.Context) *App {
 	sessionsRepo := postgres.NewSessionsRepo(postgresPool)
 	documentsRepo := postgres.NewDocumentsRepo(postgresPool)
 
-	minio, err := minio.NewS3(cfg.MinIO)
+	minio, err := minio.NewS3(&cfg.MinIO)
 	if err != nil {
 		log.Fatal("minio init failed", zap.Error(err))
 	}
@@ -99,7 +102,7 @@ func Initialize(ctx context.Context) *App {
 
 	server := http.NewServer(ctx, fmt.Sprintf("%s:%d", cfg.HTTPServer.Host, cfg.HTTPServer.Port), sessionsService, handlers)
 
-	scheduler := scheduler.NewScheduler(cfg.App.UploadTimeout, documentsRepo, filesRepo)
+	scheduler := scheduler.NewScheduler(cfg.App.UploadTimeout, documentsRepo, filesRepo, documentsService.InvalidateLists)
 
 	return &App{
 		cfg:          cfg,
@@ -113,6 +116,7 @@ func Initialize(ctx context.Context) *App {
 
 func (a *App) Start(ctx context.Context) {
 	log.Info("app starting...")
+	ctx, a.cancel = context.WithCancel(ctx)
 
 	go func() {
 		log.Info("(1/4) http server started")
@@ -130,21 +134,23 @@ func (a *App) Start(ctx context.Context) {
 
 	go func() {
 		log.Info("(3/4) kafka producer started")
-		a.producer.Start(ctx)
+		a.producer.Start()
 	}()
 
-	go a.scheduler.StartCleaning(ctx)
+	a.workers.Go(func() { a.scheduler.StartCleaning(ctx) })
 	log.Info("(4/4) scheduler started")
 }
 
 func (a *App) Stop() {
 	log.Info("app stopping...")
+	a.cancel()
 
 	if err := a.server.Stop(); err != nil {
 		log.Fatal("failed to stop http server", zap.Error(err))
 	}
 	log.Info("(1/4) http server stopped")
 
+	a.workers.Wait()
 	if err := a.producer.Stop(); err != nil {
 		log.Error("failed to stop kafka producer", zap.Error(err))
 	}

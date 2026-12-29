@@ -51,29 +51,23 @@ func (s *S3) CreateBucketIfNotExists(ctx context.Context, destinationBucket stri
 }
 
 func (s *S3) UploadFile(ctx context.Context, fileDesc *UploadFileData) (*StoredFileDef, error) {
-	info, err := s.minio.PutObject(
-		ctx, fileDesc.Bucket, fileDesc.TargetFilePath,
-		fileDesc.Reader, fileDesc.Size, minio.PutObjectOptions{})
-	if err != nil {
-		var s3Err minio.ErrorResponse
-		if errors.As(err, &s3Err) {
-			if s3Err.Code == s3.ErrCodeNoSuchBucket {
-				createErr := s.CreateBucketIfNotExists(ctx, fileDesc.Bucket)
-				if createErr != nil {
-					return nil, fmt.Errorf("failed to create bucket if not exists: %w", err)
-				}
-				info, err = s.minio.PutObject(
-					ctx, fileDesc.Bucket, fileDesc.TargetFilePath,
-					fileDesc.Reader, fileDesc.Size, minio.PutObjectOptions{})
-				if err != nil {
-					return nil, fmt.Errorf("failed to put object: %w", err)
-				}
-			} else {
-				return nil, fmt.Errorf("failed to put object: %w", err)
-			}
-		} else {
-			return nil, fmt.Errorf("failed to put object: %w", err)
+	put := func() (minio.UploadInfo, error) {
+		return s.minio.PutObject(ctx, fileDesc.Bucket, fileDesc.TargetFilePath,
+			fileDesc.Reader, fileDesc.Size, minio.PutObjectOptions{})
+	}
+	info, err := put()
+	var s3Err minio.ErrorResponse
+	if errors.As(err, &s3Err) && s3Err.Code == s3.ErrCodeNoSuchBucket {
+		if err := s.CreateBucketIfNotExists(ctx, fileDesc.Bucket); err != nil {
+			return nil, fmt.Errorf("failed to create bucket: %w", err)
 		}
+		if _, err := fileDesc.Reader.Seek(0, io.SeekStart); err != nil {
+			return nil, fmt.Errorf("failed to rewind upload: %w", err)
+		}
+		info, err = put()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to put object: %w", err)
 	}
 
 	fullPath := strings.Split(fileDesc.TargetFilePath, "/")
@@ -84,17 +78,17 @@ func (s *S3) UploadFile(ctx context.Context, fileDesc *UploadFileData) (*StoredF
 	}, nil
 }
 
-func (s *S3) CheckFileExists(ctx context.Context, bucket, file string) (bool, error) {
-	_, err := s.minio.GetObjectACL(ctx, bucket, file)
+func (s *S3) FileETag(ctx context.Context, bucket, file string) (string, bool, error) {
+	info, err := s.minio.StatObject(ctx, bucket, file, minio.StatObjectOptions{})
 	errResp := minio.ToErrorResponse(err)
 	if errResp.Code == s3.ErrCodeNoSuchKey {
-		return false, nil
+		return "", false, nil
 	}
 	if err != nil {
-		return false, errs.NewStack(err)
+		return "", false, errs.NewStack(err)
 	}
 
-	return true, nil
+	return info.ETag, true, nil
 }
 
 func (s *S3) RemoveFile(ctx context.Context, bucket, file string) error {

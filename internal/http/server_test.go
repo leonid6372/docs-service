@@ -1,0 +1,247 @@
+package http
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/leonid6372/docs-service/internal/domains"
+	"github.com/leonid6372/docs-service/internal/domains/documents"
+	"github.com/leonid6372/docs-service/internal/domains/sessions"
+	"github.com/leonid6372/docs-service/internal/http/handlers"
+	"github.com/leonid6372/docs-service/internal/repositories/postgres"
+	"github.com/leonid6372/docs-service/pkg/lrucache"
+)
+
+type sessionStore struct {
+	domains.SessionsRepo
+	user int
+	err  error
+}
+
+func (s *sessionStore) GetSessionByDigest(context.Context, []byte) (*domains.Session, error) {
+	return &domains.Session{UserID: s.user, ExpiresAt: time.Now().Add(time.Hour)}, s.err
+}
+
+type store struct {
+	domains.DocumentsRepo
+	domains.FilesRepo
+	domains.UsersRepo
+	doc                *domains.Document
+	downloads, queries int
+	viewer, owner      int
+}
+
+func (s *store) CreateJSONDocument(_ context.Context, doc *domains.Document) error {
+	s.doc = doc
+	return nil
+}
+
+func (s *store) CreateFileDocument(_ context.Context, doc *domains.Document) error {
+	s.doc = doc
+	return nil
+}
+
+func (s *store) UploadFile(context.Context, *domains.Document) (string, error) {
+	return "test-etag", nil
+}
+
+func (s *store) GetDocumentByID(context.Context, uuid.UUID) (*domains.Document, error) {
+	if s.doc == nil {
+		return nil, postgres.ErrNotFound
+	}
+	return s.doc, nil
+}
+
+func (s *store) DownloadFile(context.Context, uuid.UUID) ([]byte, error) {
+	s.downloads++
+	return []byte("abc"), nil
+}
+
+func (s *store) UpdateDocumentEtagAndStatus(context.Context, uuid.UUID, *string, *string) error {
+	return nil
+}
+
+func (s *store) DeleteDocumentByIDs(context.Context, []uuid.UUID) error {
+	s.doc = nil
+	return nil
+}
+
+func (s *store) GetUserByLogin(context.Context, string) (*domains.User, error) {
+	return &domains.User{ID: 1}, nil
+}
+
+func (s *store) GetDocsList(_ context.Context, viewer, owner, limit int, key, value string, filter bool) ([]domains.Doc, error) {
+	s.queries++
+	s.viewer, s.owner = viewer, owner
+	if filter && key != "name" {
+		return nil, postgres.ErrFilterKey
+	}
+	return []domains.Doc{{Name: value}}, nil
+}
+
+func (s *store) SendMessage(string, any) error { return nil }
+
+func testServer(t *testing.T, data *store, auth *sessionStore) http.Handler {
+	t.Helper()
+	docs, _ := lrucache.NewLRUCache[string](3)
+	lists, _ := lrucache.NewLRUCache[int](3)
+	service := documents.NewService(1, data, data, data, docs, lists, data)
+	tokens := sessions.NewService("", 60, auth)
+	return NewServer(t.Context(), "", tokens, handlers.NewHandlers(nil, tokens, service)).echo
+}
+
+func request(handler http.Handler, method, path, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	} else {
+		req.Header.Set("Authorization", "Bearer token")
+	}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestDocumentUpload(t *testing.T) {
+	const fileMeta = `{"name":"sample","file":true,"mime":"text/plain","token":"test"}`
+	const jsonMeta = `{"name":"sample","token":"test"}`
+	for _, tc := range []struct {
+		name, meta, body, file string
+		status                 int
+	}{
+		{"json", jsonMeta, `{"value":1}`, "", 200},
+		{"file", fileMeta, "", "abc", 200},
+		{"null metadata", "null", "{}", "", 400},
+		{"invalid JSON", jsonMeta, "{", "", 400},
+		{"missing file", fileMeta, "", "", 400},
+		{"oversize", fileMeta, "", strings.Repeat("x", (1<<20)+1), 400},
+		{"mixed bodies", fileMeta, "{}", "abc", 400},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := new(store)
+			handler := testServer(t, data, &sessionStore{user: 1})
+			var buf bytes.Buffer
+			w := multipart.NewWriter(&buf)
+			if err := w.WriteField("meta", tc.meta); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.WriteField("json", tc.body); err != nil {
+				t.Fatal(err)
+			}
+			if tc.file != "" {
+				part, err := w.CreateFormFile("file", "example.txt")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := part.Write([]byte(tc.file)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := w.Close(); err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest("POST", "/api/docs", &buf)
+			req.Header.Set("Content-Type", w.FormDataContentType())
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != tc.status || !json.Valid(rec.Body.Bytes()) {
+				t.Fatalf("response %d %s", rec.Code, rec.Body)
+			}
+			if tc.status != 200 {
+				if data.doc != nil {
+					t.Fatal("invalid upload was persisted")
+				}
+				return
+			}
+			doc := data.doc
+			if doc == nil || doc.UserID != 1 || doc.Size != int64(len(tc.file)+len(tc.body)) || string(doc.File) != tc.file || string(doc.JSONBody) != tc.body {
+				t.Fatalf("document = %+v", doc)
+			}
+			if doc.IsFile && doc.JSONBody != nil {
+				t.Fatal("file must have SQL NULL body")
+			}
+		})
+	}
+}
+
+func TestFileHeadAndGet(t *testing.T) {
+	id := uuid.New()
+	path := "/api/docs/" + id.String()
+	data := &store{doc: &domains.Document{ID: id, UserID: 1, IsFile: true, Size: 3, Mime: "text/plain", Etag: "tag", UpdatedAt: time.Unix(0, 0)}}
+	auth := &sessionStore{user: 1}
+	handler := testServer(t, data, auth)
+	head := request(handler, "HEAD", path, "")
+	if head.Code != 200 || head.Body.Len() != 0 || data.downloads != 0 || head.Header().Get("Content-Length") != "3" ||
+		head.Header().Get("ETag") != `"tag"` || head.Header().Get("Last-Modified") != "Thu, 01 Jan 1970 00:00:00 GMT" {
+		t.Fatalf("HEAD = %+v", head)
+	}
+	for range 2 {
+		rec := request(handler, "GET", path, "")
+		if rec.Code != 200 || rec.Body.String() != "abc" || data.downloads != 1 || data.doc.File != nil {
+			t.Fatalf("GET = %+v, downloads = %d", rec, data.downloads)
+		}
+	}
+	auth.user = 2
+	if rec := request(handler, "GET", path, ""); rec.Code != 403 {
+		t.Fatalf("private cached GET = %d", rec.Code)
+	}
+	auth.err = errors.New("session store unavailable")
+	if rec := request(handler, "GET", path, ""); rec.Code != 500 || !json.Valid(rec.Body.Bytes()) {
+		t.Fatalf("session error response = %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestListCacheAndDelete(t *testing.T) {
+	id := uuid.New()
+	path := "/api/docs/" + id.String()
+	data := &store{doc: &domains.Document{ID: id, UserID: 1, Grant: []int{2}, JSONBody: []byte("{}"), Mime: "application/json"}}
+	auth := &sessionStore{user: 1}
+	handler := testServer(t, data, auth)
+	if rec := request(handler, "GET", "/api/docs", `{"token":"abc","limit":2}`); rec.Code != 200 {
+		t.Fatal(rec.Body)
+	}
+	for _, tc := range []struct {
+		query           string
+		status, queries int
+	}{
+		{"limit=2", 200, 1},
+		{"limit=1", 200, 2},
+		{"limit=1&key=name&value=abc", 200, 3},
+		{"limit=1&key=bad&value=x", 400, 4},
+	} {
+		rec := request(handler, "GET", "/api/docs?"+tc.query, "")
+		if rec.Code != tc.status || data.queries != tc.queries {
+			t.Fatalf("%s got %d, queries %d", tc.query, rec.Code, data.queries)
+		}
+	}
+	auth.user = 2
+	if rec := request(handler, "GET", "/api/docs?limit=1&login=owner", ""); rec.Code != 200 || data.viewer != 2 || data.owner != 1 {
+		t.Fatal("owner and viewer must remain distinct")
+	}
+	if rec := request(handler, "GET", path, ""); rec.Code != 200 {
+		t.Fatal(rec.Body)
+	}
+	if rec := request(handler, "DELETE", path, ""); rec.Code != 403 {
+		t.Fatal("reader deleted document")
+	}
+	auth.user = 1
+	if rec := request(handler, "DELETE", path, ""); rec.Code != 200 {
+		t.Fatal(rec.Body)
+	}
+	if rec := request(handler, "GET", path, ""); rec.Code != 404 {
+		t.Fatal("stale cached document")
+	}
+	if rec := request(handler, "GET", "/api/docs?limit=1&key=name&value=abc", ""); rec.Code != 200 || data.queries != 6 {
+		t.Fatal("stale cached list")
+	}
+}

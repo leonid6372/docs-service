@@ -23,6 +23,9 @@ func NewHandler(documentsCache *lrucache.LRUCache[string], listsCache *lrucache.
 }
 
 func (h *handler) Setup(sarama.ConsumerGroupSession) error {
+	// Discard data cached while this replica was disconnected.
+	h.documentsCache.Reset()
+	h.listsCache.Reset()
 	return nil
 }
 

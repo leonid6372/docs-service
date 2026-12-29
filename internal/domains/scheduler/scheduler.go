@@ -12,77 +12,85 @@ import (
 )
 
 type Scheduler struct {
-	uploadTimeout time.Duration
-	documentsRepo domains.DocumentsRepo
-	filesRepo     domains.FilesRepo
+	uploadTimeout   time.Duration
+	invalidateLists func(int)
+	documentsRepo   domains.DocumentsRepo
+	filesRepo       domains.FilesRepo
 }
 
 func NewScheduler(
 	uploadTimeout time.Duration,
 	documentsRepo domains.DocumentsRepo,
 	filesRepo domains.FilesRepo,
+	invalidateLists func(int),
 ) *Scheduler {
 	return &Scheduler{
-		uploadTimeout: uploadTimeout,
-		documentsRepo: documentsRepo,
-		filesRepo:     filesRepo,
+		uploadTimeout:   uploadTimeout,
+		invalidateLists: invalidateLists,
+		documentsRepo:   documentsRepo,
+		filesRepo:       filesRepo,
 	}
 }
 
 func (s *Scheduler) StartCleaning(ctx context.Context) {
+	ticker := time.NewTicker(5 * time.Minute)
+	defer ticker.Stop()
+
 	for {
 		select {
 		case <-ctx.Done():
-			log.Info("scheduler cleaning shutting down...")
 			return
+		case <-ticker.C:
+			s.clean(ctx)
+		}
+	}
+}
 
-		default:
-			documents, err := s.documentsRepo.GetZombieDocuments(ctx, s.uploadTimeout)
+func (s *Scheduler) clean(ctx context.Context) {
+	documents, err := s.documentsRepo.GetZombieDocuments(ctx, s.uploadTimeout)
+	if err != nil {
+		log.Error("failed to get zombie documents", zap.Error(err))
+		return
+	}
+
+	var ids []uuid.UUID
+	for _, doc := range documents {
+		switch doc.Status {
+		case domains.DocumentStatusUploading:
+			etag, exists, err := s.filesRepo.FileETag(ctx, doc.ID.String())
 			if err != nil {
-				log.Error("failed to get zombie documents", zap.Error(err))
+				log.Error("failed to check file existence", zap.Error(err))
 				continue
 			}
 
-			idsToDelete := make([]uuid.UUID, 0, len(documents))
-
-			for _, document := range documents {
-				exists, err := s.filesRepo.FileExists(ctx, document.ID.String())
-				if err != nil {
-					log.Error("failed to check file exists", zap.Error(err))
+			if exists {
+				status := domains.DocumentStatusOK
+				if err := s.documentsRepo.UpdateDocumentEtagAndStatus(ctx, doc.ID, &etag, &status); err != nil {
+					log.Error("failed to recover upload", zap.Error(err))
 					continue
 				}
-
-				switch {
-				case document.Status == domains.DocumentStatusUploading && !exists:
-					idsToDelete = append(idsToDelete, document.ID)
-
-				case document.Status == domains.DocumentStatusUploading && exists:
-					statusOK := domains.DocumentStatusOK
-					if err := s.documentsRepo.UpdateDocumentEtagAndStatus(ctx, document.ID, nil, &statusOK); err != nil {
-						log.Error("failed to update document status to OK", zap.Error(err))
-						continue
-					}
-
-				case document.Status == domains.DocumentStatusDeleting && !exists:
-					idsToDelete = append(idsToDelete, document.ID)
-
-				case document.Status == domains.DocumentStatusDeleting && exists:
-					if err := s.filesRepo.DeleteFile(ctx, document.ID.String()); err != nil {
-						log.Error("failed to delete file", zap.Error(err))
-						continue
-					}
-					idsToDelete = append(idsToDelete, document.ID)
-				}
-			}
-
-			if err := s.documentsRepo.DeleteDocumentByIDs(ctx, idsToDelete); err != nil {
-				log.Error("failed to delete zombie documents", zap.Error(err))
+				s.invalidateLists(doc.UserID)
 				continue
 			}
 
-			log.Debug("scheduler zombie cleaning iteration complete")
+		case domains.DocumentStatusDeleting:
+			if doc.IsFile {
+				if err := s.filesRepo.DeleteFile(ctx, doc.ID.String()); err != nil {
+					log.Error("failed to delete file", zap.Error(err))
+					continue
+				}
+			}
 
-			time.Sleep(5 * time.Minute)
+		default:
+			continue
+		}
+
+		ids = append(ids, doc.ID)
+	}
+
+	if len(ids) > 0 {
+		if err := s.documentsRepo.DeleteDocumentByIDs(ctx, ids); err != nil {
+			log.Error("failed to delete zombie documents", zap.Error(err))
 		}
 	}
 }

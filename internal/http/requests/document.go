@@ -3,6 +3,8 @@ package requests
 import (
 	"encoding/json"
 	"fmt"
+	"mime"
+	"strings"
 )
 
 type CreateDocumentForm struct {
@@ -20,20 +22,21 @@ type DocumentMeta struct {
 }
 
 func (m *CreateDocumentForm) Validate() error {
-	if m.Meta.Name == "" {
+	if m.Meta == nil || strings.TrimSpace(m.Meta.Name) == "" {
 		return fmt.Errorf("empty name")
 	}
 
-	if m.Meta.Token == "" {
-		return fmt.Errorf("empty token")
-	}
+	if m.Meta.IsFile {
+		if _, _, err := mime.ParseMediaType(m.Meta.Mime); err != nil || strings.ContainsAny(m.Meta.Mime, "\r\n") {
+			return fmt.Errorf("invalid mime")
+		}
 
-	if m.Meta.Mime == "" {
-		return fmt.Errorf("empty mime")
-	}
+		if len(m.JSON) != 0 {
+			return fmt.Errorf("file cannot include a JSON body")
+		}
 
-	if !m.Meta.IsFile && len(m.JSON) == 0 {
-		return fmt.Errorf("if not file json body must be not empty")
+	} else if !json.Valid(m.JSON) {
+		return fmt.Errorf("invalid JSON body")
 	}
 
 	return nil

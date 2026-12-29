@@ -3,6 +3,7 @@ package goosemigrate
 import (
 	"fmt"
 
+	"github.com/jackc/pgx/v5"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 )
@@ -22,13 +23,13 @@ func NewMigrator(postgresURL, migrationsPath, schemaName string) *Migrator {
 }
 
 func (m *Migrator) Up() error {
-	goose.SetTableName(m.schemaName + "." + "migrations")
+	goose.SetTableName("migrations")
 	db, err := goose.OpenDBWithDriver("postgres", m.postgresURL)
 	if err != nil {
 		return fmt.Errorf("failed to open DB for migration: %w", err)
 	}
 
-	_, err = db.Exec(fmt.Sprintf("CREATE SCHEMA IF NOT EXISTS %s", m.schemaName))
+	_, err = db.Exec("CREATE SCHEMA IF NOT EXISTS " + pgx.Identifier{m.schemaName}.Sanitize())
 	if err != nil {
 		return fmt.Errorf("failed to create schema: %w", err)
 	}
@@ -46,7 +47,7 @@ func (m *Migrator) Up() error {
 }
 
 func (m *Migrator) Down() error {
-	goose.SetTableName(m.schemaName + "." + "migrations")
+	goose.SetTableName("migrations")
 	db, err := goose.OpenDBWithDriver("postgres", m.postgresURL)
 	if err != nil {
 		return fmt.Errorf("failed to open DB for migration: %w", err)
@@ -55,11 +56,6 @@ func (m *Migrator) Down() error {
 	err = goose.Down(db, m.migrationsPath)
 	if err != nil {
 		return fmt.Errorf("failed to down migrations: %w", err)
-	}
-
-	_, err = db.Exec(fmt.Sprintf("DROP SCHEMA IF EXISTS %s CASCADE", m.schemaName))
-	if err != nil {
-		return fmt.Errorf("failed to delete schema: %w", err)
 	}
 
 	err = db.Close()

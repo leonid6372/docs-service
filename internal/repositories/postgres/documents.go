@@ -9,9 +9,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/leonid6372/docs-service/internal/domains"
+	"github.com/leonid6372/docs-service/internal/domains/apperrs"
 	"github.com/leonid6372/docs-service/pkg/errs"
 )
 
@@ -25,49 +27,34 @@ func NewDocumentsRepo(pool *pgxpool.Pool) domains.DocumentsRepo {
 	}
 }
 
-// CreateJSONDocument write data about document in postgres with OK status.
 func (r *documentsRepo) CreateJSONDocument(ctx context.Context, document *domains.Document) error {
-	query := `INSERT INTO documents (user_id, name, is_public, is_file, size, mime, json_body, status)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, 'OK') RETURNING id, created_at, updated_at`
-
-	if err := r.psql.QueryRow(
-		ctx,
-		query,
-		document.UserID,
-		document.Name,
-		document.IsPublic,
-		document.IsFile,
-		document.Size,
-		document.Mime,
-		document.JSONBody,
-	).Scan(&document.ID, &document.CreatedAt, &document.UpdatedAt); err != nil {
-		return errs.NewStack(err)
-	}
-
-	return nil
+	return r.createDocument(ctx, document, domains.DocumentStatusOK)
 }
 
-// CreateFileDocument write data about document in postgres with UPLOADING status.
 func (r *documentsRepo) CreateFileDocument(ctx context.Context, document *domains.Document) error {
-	query := `INSERT INTO documents (user_id, name, is_public, is_file, size, mime, etag, json_body)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, created_at, updated_at`
+	return r.createDocument(ctx, document, domains.DocumentStatusUploading)
+}
 
-	if err := r.psql.QueryRow(
-		ctx,
-		query,
-		document.UserID,
-		document.Name,
-		document.IsPublic,
-		document.IsFile,
-		document.Size,
-		document.Mime,
-		document.Etag,
-		document.JSONBody,
-	).Scan(&document.ID, &document.CreatedAt, &document.UpdatedAt); err != nil {
-		return errs.NewStack(err)
+func (r *documentsRepo) createDocument(ctx context.Context, document *domains.Document, status string) error {
+	// Insert the document and its grants atomically, including when the grant list is empty.
+	const query = `WITH created AS (
+		INSERT INTO documents (id, user_id, name, is_public, is_file, size, mime, json_body, status)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		RETURNING id, etag, status, created_at, updated_at
+	), granted AS (
+		INSERT INTO document_grants (document_id, user_id)
+		SELECT DISTINCT created.id, uid FROM created CROSS JOIN unnest($10::bigint[]) AS grants(uid)
+	)
+	SELECT id, etag, status, created_at, updated_at FROM created`
+
+	err := r.psql.QueryRow(ctx, query, uuid.New(), document.UserID, document.Name, document.IsPublic,
+		document.IsFile, document.Size, document.Mime, document.JSONBody, status, document.Grant,
+	).Scan(&document.ID, &document.Etag, &document.Status, &document.CreatedAt, &document.UpdatedAt)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" && pgErr.ConstraintName == "document_grants_user_id_fkey" {
+		return apperrs.ErrRequestValidation
 	}
-
-	return nil
+	return errs.NewStack(err)
 }
 
 // UpdateDocumentEtagAndStatus updates only not nil values.
@@ -94,7 +81,18 @@ func (r *documentsRepo) UpdateDocumentEtagAndStatus(ctx context.Context, id uuid
 	args = append(args, id)
 	query := fmt.Sprintf("UPDATE documents SET %s WHERE id = $%d", strings.Join(sets, ", "), len(args))
 
-	if _, err := r.psql.Exec(ctx, query, args...); err != nil {
+	// A delayed recovery job must not resurrect a document already being deleted.
+	if status != nil && *status == domains.DocumentStatusOK {
+		query += " AND status = 'UPLOADING'"
+	} else if status != nil && *status == domains.DocumentStatusDeleting {
+		query += " AND status = 'OK'"
+	}
+
+	result, err := r.psql.Exec(ctx, query, args...)
+	if err == nil && result.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	if err != nil {
 		return errs.NewStack(err)
 	}
 
@@ -151,14 +149,7 @@ func (r *documentsRepo) GetDocumentByID(ctx context.Context, id uuid.UUID) (*dom
 	return document.ToDomain(), nil
 }
 
-func (r *documentsRepo) GetDocsList(ctx context.Context, userID, limit int, key, value string, withFilter bool) ([]domains.Doc, error) {
-	// Whitelist sortable/filterable columns to prevent injection via key.
-	allowedColumns := map[string]string{
-		"name":       "d.name",
-		"created_at": "d.created_at",
-		"id":         "d.id",
-	}
-
+func (r *documentsRepo) GetDocsList(ctx context.Context, viewerID, ownerID, limit int, key, value string, withFilter bool) ([]domains.Doc, error) {
 	query := `
 		SELECT
 			d.id,
@@ -168,22 +159,42 @@ func (r *documentsRepo) GetDocsList(ctx context.Context, userID, limit int, key,
 			d.is_file,
 			d.created_at,
 			COALESCE(
-				ARRAY_AGG(g.user_id ORDER BY g.user_id) FILTER (WHERE g.user_id IS NOT NULL),
+				ARRAY_AGG(u.login ORDER BY u.login) FILTER (WHERE u.login IS NOT NULL),
 				'{}'
-			) AS grant_user_ids
+			) AS grant_logins
 		FROM documents d
 		LEFT JOIN document_grants g ON g.document_id = d.id
-		WHERE d.user_id = $1
+		LEFT JOIN users u ON u.id = g.user_id
+		WHERE d.user_id = $1 AND d.status = 'OK'
+		  AND (d.user_id = $2 OR d.is_public OR EXISTS (
+			SELECT 1 FROM document_grants access_grant
+			WHERE access_grant.document_id = d.id AND access_grant.user_id = $2
+		  ))
 	`
-	args := []any{userID}
+	args := []any{ownerID, viewerID}
 
 	if withFilter {
-		col, ok := allowedColumns[key]
-		if !ok {
+		switch key {
+		case "name":
+			query += " AND d.name = $3"
+			args = append(args, value)
+		case "id":
+			id, err := uuid.Parse(value)
+			if err != nil {
+				return nil, apperrs.ErrRequestValidation
+			}
+			query += " AND d.id = $3"
+			args = append(args, id)
+		case "created_at":
+			createdAt, err := time.Parse(time.RFC3339Nano, value)
+			if err != nil {
+				return nil, apperrs.ErrRequestValidation
+			}
+			query += " AND d.created_at = $3"
+			args = append(args, createdAt)
+		default:
 			return nil, ErrFilterKey
 		}
-		args = append(args, value)
-		query += fmt.Sprintf(` AND %s = $%d`, col, len(args))
 	}
 
 	args = append(args, limit)
@@ -226,7 +237,7 @@ func (r *documentsRepo) DeleteDocumentByIDs(ctx context.Context, ids []uuid.UUID
 		return nil
 	}
 
-	const query = `DELETE FROM documents WHERE id = ANY($1)`
+	const query = `DELETE FROM documents WHERE id = ANY($1) AND status IN ('UPLOADING', 'DELETING')`
 
 	if _, err := r.psql.Exec(ctx, query, ids); err != nil {
 		return errs.NewStack(err)

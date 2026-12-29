@@ -14,30 +14,37 @@ import (
 
 const UserIDKey = "userID"
 
+// Authenticate accepts the token from an already bound request.
+func Authenticate(c echo.Context, sessions *sessions.Service, token string) (int, error) {
+	if token == "" {
+		return 0, apperrs.ErrUnauthorized
+	}
+
+	userID, expired, err := sessions.CheckToken(c.Request().Context(), token)
+	if errors.Is(err, postgres.ErrNotFound) {
+		return 0, apperrs.ErrUnauthorized
+	}
+	if err != nil {
+		return 0, err
+	}
+	if expired {
+		return 0, apperrs.ErrTokenExpired
+	}
+
+	return userID, nil
+}
+
 func AuthMW(sessions *sessions.Service) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
-			ctx := c.Request().Context()
 			req := new(requests.TokenRequest)
-
 			if err := c.Bind(req); err != nil {
 				return responses.ErrorFrom(c, apperrs.ErrUnauthorized)
 			}
 
-			if err := c.Validate(req); err != nil {
-				return responses.ErrorFrom(c, apperrs.ErrUnauthorized)
-			}
-
-			userID, isExpired, err := sessions.CheckToken(ctx, req.Token)
-			if errors.Is(err, postgres.ErrNotFound) {
-				return responses.ErrorFrom(c, apperrs.ErrUnauthorized)
-			}
+			userID, err := Authenticate(c, sessions, req.Token)
 			if err != nil {
-				responses.ErrorFrom(c, err)
-			}
-
-			if isExpired {
-				return responses.ErrorFrom(c, apperrs.ErrTokenExpired)
+				return responses.ErrorFrom(c, err)
 			}
 
 			c.Set(UserIDKey, userID)
