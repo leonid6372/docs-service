@@ -105,7 +105,7 @@ func Initialize(ctx context.Context) *App {
 	server := http.NewServer(ctx, fmt.Sprintf("%s:%d", cfg.HTTPServer.Host, cfg.HTTPServer.Port), sessionsService, handlers)
 
 	cleanupLocker := postgres.NewCleanupLocker(postgresPool)
-	scheduler := scheduler.NewScheduler(cfg.App.UploadTimeout, cleanupLocker, documentsRepo, filesRepo, documentsService.InvalidateLists)
+	scheduler := scheduler.NewScheduler(cfg.App.UploadTimeout, cleanupLocker, documentsRepo, filesRepo, documentsService)
 
 	return &App{
 		cfg:          cfg,

@@ -15,12 +15,17 @@ type CleanupLocker interface {
 	WithCleanupLock(ctx context.Context, run func()) error
 }
 
+type CacheInvalidator interface {
+	InvalidateDocument(uuid.UUID)
+	InvalidateLists(int)
+}
+
 type Scheduler struct {
-	uploadTimeout   time.Duration
-	locker          CleanupLocker
-	documentsRepo   domains.DocumentsRepo
-	filesRepo       domains.FilesRepo
-	invalidateLists func(int)
+	uploadTimeout time.Duration
+	locker        CleanupLocker
+	documentsRepo domains.DocumentsRepo
+	filesRepo     domains.FilesRepo
+	cache         CacheInvalidator
 }
 
 func NewScheduler(
@@ -28,14 +33,14 @@ func NewScheduler(
 	locker CleanupLocker,
 	documentsRepo domains.DocumentsRepo,
 	filesRepo domains.FilesRepo,
-	invalidateLists func(int),
+	cache CacheInvalidator,
 ) *Scheduler {
 	return &Scheduler{
-		uploadTimeout:   uploadTimeout,
-		locker:          locker,
-		documentsRepo:   documentsRepo,
-		filesRepo:       filesRepo,
-		invalidateLists: invalidateLists,
+		uploadTimeout: uploadTimeout,
+		locker:        locker,
+		documentsRepo: documentsRepo,
+		filesRepo:     filesRepo,
+		cache:         cache,
 	}
 }
 
@@ -85,7 +90,7 @@ func (s *Scheduler) cleanDocuments(ctx context.Context) {
 					log.Error("failed to recover upload", zap.Error(err))
 					continue
 				}
-				s.invalidateLists(doc.UserID)
+				s.cache.InvalidateLists(doc.UserID)
 				continue
 			}
 
@@ -96,6 +101,9 @@ func (s *Scheduler) cleanDocuments(ctx context.Context) {
 					continue
 				}
 			}
+			// DELETING rows are already hidden. Invalidate before removing the retry record.
+			s.cache.InvalidateDocument(doc.ID)
+			s.cache.InvalidateLists(doc.UserID)
 
 		default:
 			continue
