@@ -13,6 +13,7 @@ import (
 	"github.com/leonid6372/docs-service/internal/http/handlers"
 	"github.com/leonid6372/docs-service/internal/http/middlewares"
 	"github.com/leonid6372/docs-service/internal/http/requests"
+	_ "github.com/leonid6372/docs-service/internal/http/swagger"
 	"github.com/leonid6372/docs-service/pkg/errs"
 )
 
