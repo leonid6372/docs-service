@@ -48,7 +48,7 @@ func (r *usersRepo) GetUserByLogin(ctx context.Context, login string) (*domains.
 		return nil, ErrNotFound
 	}
 	if err != nil {
-		return nil, err
+		return nil, errs.NewStack(err)
 	}
 
 	return user.ToDomain(), nil

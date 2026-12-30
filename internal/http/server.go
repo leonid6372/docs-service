@@ -34,7 +34,7 @@ func NewServer(parentCtx context.Context, addr string, sessionsService *sessions
 	apiRoutes := e.Group("/api")
 
 	apiRoutes.GET("/swagger", func(c echo.Context) error {
-		return c.Redirect(http.StatusFound, "/swagger/index.html")
+		return c.Redirect(http.StatusFound, "/api/swagger/index.html")
 	})
 	apiRoutes.GET("/swagger/*", echoSwagger.WrapHandler)
 
@@ -48,7 +48,8 @@ func NewServer(parentCtx context.Context, addr string, sessionsService *sessions
 	apiRoutes.Add(http.MethodGet, "/docs/:id", h.GetDocumentByID, authMW)
 	apiRoutes.Add(http.MethodHead, "/docs/:id", h.GetDocumentByID, authMW)
 
-	apiRoutes.Add(http.MethodGet, "/docs", h.GetDocumentsList)
+	apiRoutes.Add(http.MethodGet, "/docs", h.GetDocumentsList, authMW)
+	apiRoutes.Add(http.MethodHead, "/docs", h.GetDocumentsList, authMW)
 
 	apiRoutes.Add(http.MethodDelete, "/docs/:id", h.DeleteDocumentByID, authMW)
 

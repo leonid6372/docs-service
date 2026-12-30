@@ -26,7 +26,7 @@ import (
 // @Description For uploads, use multipart/form-data and set file to true and mime to the file's media type in meta.
 // @Accept mpfd,x-www-form-urlencoded
 // @Produce json
-// @Param meta formData string true "JSON metadata with name, session token, file flag, optional public flag and grant list of user IDs" example({"name":"notes","token":"session-token","file":false,"public":false,"grant":[42]})
+// @Param meta formData string true "JSON metadata with name, session token, file flag, optional public flag and grant list of user logins" example({"name":"notes","token":"session-token","file":false,"public":false,"grant":["reader01"]})
 // @Param json formData string false "JSON content, required when meta.file is false" example({"text":"Hello"})
 // @Param file formData file false "Single file, required when meta.file is true"
 // @Success 200 {object} object{data=object{json=any,file=string}} "Submitted JSON content or file name"
@@ -44,7 +44,7 @@ func (h *Handlers) CreateDocument(c echo.Context) error {
 
 	mediaType, _, err := mime.ParseMediaType(req.Header.Get(echo.HeaderContentType))
 	if err != nil {
-		return responses.ErrorFrom(c, apperrs.ErrRequestValidation)
+		return responses.ErrorFrom(c, err, apperrs.ErrRequestValidation)
 	}
 
 	switch mediaType {
@@ -53,33 +53,33 @@ func (h *Handlers) CreateDocument(c echo.Context) error {
 	case echo.MIMEApplicationForm:
 		err = req.ParseForm()
 	default:
-		return responses.ErrorFrom(c, apperrs.ErrRequestValidation)
+		return responses.ErrorFrom(c, err, apperrs.ErrRequestValidation)
 	}
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) || errors.Is(err, multipart.ErrMessageTooLarge) {
-			return responses.ErrorFrom(c, apperrs.ErrFileTooLarge)
+			return responses.ErrorFrom(c, nil, apperrs.ErrFileTooLarge)
 		}
-		return responses.ErrorFrom(c, apperrs.ErrRequestValidation)
+		return responses.ErrorFrom(c, err, apperrs.ErrRequestValidation)
 	}
 
 	var meta requests.DocumentMeta
 	if err := json.Unmarshal([]byte(req.PostForm.Get("meta")), &meta); err != nil {
-		return responses.ErrorFrom(c, apperrs.ErrRequestValidation)
+		return responses.ErrorFrom(c, err, apperrs.ErrRequestValidation)
 	}
 
 	form := &requests.CreateDocumentForm{Meta: &meta, JSON: json.RawMessage(req.PostForm.Get("json"))}
 	if err := c.Validate(form); err != nil {
-		return responses.ErrorFrom(c, apperrs.ErrRequestValidation)
+		return responses.ErrorFrom(c, err, apperrs.ErrRequestValidation)
 	}
 
 	userID, err := middlewares.Authenticate(c, h.sessionsService, meta.Token)
 	if err != nil {
-		return responses.ErrorFrom(c, err)
+		return responses.ErrorFrom(c, err, err)
 	}
 
 	document := &domains.Document{
-		UserID: userID, Name: meta.Name, IsPublic: meta.IsPublic, IsFile: meta.IsFile, Grant: meta.Grant,
+		UserID: userID, Name: meta.Name, IsPublic: meta.IsPublic, IsFile: meta.IsFile, LoginsGrant: meta.LoginsGrant,
 	}
 	data := &responses.CreateDocumentData{}
 	if meta.IsFile {
@@ -89,25 +89,25 @@ func (h *Handlers) CreateDocument(c echo.Context) error {
 
 		file := req.MultipartForm.File["file"][0]
 		if file.Size > maxSize {
-			return responses.ErrorFrom(c, apperrs.ErrFileTooLarge)
+			return responses.ErrorFrom(c, nil, apperrs.ErrFileTooLarge)
 		}
 
 		src, err := file.Open()
 		if err != nil {
-			return responses.ErrorFrom(c, err)
+			return responses.ErrorFrom(c, err, err)
 		}
 		defer src.Close()
 
 		document.File, err = io.ReadAll(src)
 		if err != nil {
-			return responses.ErrorFrom(c, err)
+			return responses.ErrorFrom(c, err, err)
 		}
 
 		document.Size, document.Mime = file.Size, meta.Mime
 		data.File = meta.Name
 	} else {
 		if req.MultipartForm != nil && len(req.MultipartForm.File) != 0 {
-			return responses.ErrorFrom(c, apperrs.ErrRequestValidation)
+			return responses.ErrorFrom(c, nil, apperrs.ErrRequestValidation)
 		}
 
 		document.JSONBody, document.Mime = form.JSON, echo.MIMEApplicationJSON
@@ -115,8 +115,12 @@ func (h *Handlers) CreateDocument(c echo.Context) error {
 		data.JSON = form.JSON
 	}
 
-	if err := h.documentsService.CreateDocument(ctx, document); err != nil {
-		return responses.ErrorFrom(c, err)
+	err = h.documentsService.CreateDocument(ctx, document)
+	if errors.Is(err, postgres.ErrInvalidUserID) {
+		return responses.ErrorFrom(c, nil, apperrs.ErrRequestValidation)
+	}
+	if err != nil {
+		return responses.ErrorFrom(c, err, err)
 	}
 
 	return responses.OK(c, nil, data)
@@ -126,10 +130,9 @@ func (h *Handlers) CreateDocument(c echo.Context) error {
 // @Tags Documents
 // @Description GET returns JSON content in the data field or raw file bytes with the stored media type.
 // @Description HEAD returns the same status and headers without a response body, including on errors.
-// @Accept json
 // @Produce json,octet-stream
 // @Param id path string true "Document ID" format(uuid)
-// @Param body body requests.TokenRequest true "Session token required for both GET and HEAD"
+// @Param token query string true "Session token"
 // @Success 200 {object} object{data=any} "JSON document, raw file bytes, or headers only for HEAD"
 // @Header 200 {string} Content-Type "Document media type"
 // @Header 200 {string} ETag "Quoted entity tag"
@@ -150,18 +153,18 @@ func (h *Handlers) GetDocumentByID(c echo.Context) error {
 	rawID := c.Param("id")
 	id, err := uuid.Parse(rawID)
 	if err != nil {
-		return responses.ErrorFrom(c, apperrs.ErrRequestValidation)
+		return responses.ErrorFrom(c, err, apperrs.ErrRequestValidation)
 	}
 
 	document, err := h.documentsService.GetDocumentByID(ctx, userID, id, head)
 	if errors.Is(err, postgres.ErrNotFound) {
-		return responses.ErrorFrom(c, apperrs.ErrNotFound)
+		return responses.ErrorFrom(c, nil, apperrs.ErrNotFound)
 	}
 	if errors.Is(err, apperrs.ErrForbidden) {
-		return responses.ErrorFrom(c, apperrs.ErrForbidden)
+		return responses.ErrorFrom(c, nil, apperrs.ErrForbidden)
 	}
 	if err != nil {
-		return responses.ErrorFrom(c, err)
+		return responses.ErrorFrom(c, err, err)
 	}
 
 	header := c.Response().Header()
@@ -190,18 +193,18 @@ func (h *Handlers) DeleteDocumentByID(c echo.Context) error {
 	rawID := c.Param("id")
 	id, err := uuid.Parse(rawID)
 	if err != nil {
-		return responses.ErrorFrom(c, apperrs.ErrRequestValidation)
+		return responses.ErrorFrom(c, err, apperrs.ErrRequestValidation)
 	}
 
 	err = h.documentsService.DeleteDocumentByID(ctx, userID, id)
 	if errors.Is(err, postgres.ErrNotFound) {
-		return responses.ErrorFrom(c, apperrs.ErrNotFound)
+		return responses.ErrorFrom(c, nil, apperrs.ErrNotFound)
 	}
 	if errors.Is(err, apperrs.ErrForbidden) {
-		return responses.ErrorFrom(c, apperrs.ErrForbidden)
+		return responses.ErrorFrom(c, nil, apperrs.ErrForbidden)
 	}
 	if err != nil {
-		return responses.ErrorFrom(c, err)
+		return responses.ErrorFrom(c, err, err)
 	}
 
 	return responses.OK(c, nil, nil)

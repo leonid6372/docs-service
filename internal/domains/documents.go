@@ -16,20 +16,21 @@ const (
 )
 
 type Document struct {
-	ID        uuid.UUID       `json:"id"`
-	UserID    int             `json:"userId"`
-	Name      string          `json:"name"`
-	IsPublic  bool            `json:"isPublic"`
-	IsFile    bool            `json:"isFile"`
-	Size      int64           `json:"size"`
-	Mime      string          `json:"mime"` // content-type
-	Etag      string          `json:"etag"`
-	File      []byte          `json:"-"`
-	JSONBody  json.RawMessage `json:"jsonBody"`
-	Status    string          `json:"status"`
-	Grant     []int           `json:"grant"`
-	CreatedAt time.Time       `json:"createdAt"`
-	UpdatedAt time.Time       `json:"updatedAt"`
+	ID          uuid.UUID       `json:"id"`
+	UserID      int             `json:"userId"`
+	Name        string          `json:"name"`
+	IsPublic    bool            `json:"isPublic"`
+	IsFile      bool            `json:"isFile"`
+	Size        int64           `json:"size"`
+	Mime        string          `json:"mime"` // content-type
+	Etag        string          `json:"etag"`
+	File        []byte          `json:"-"`
+	JSONBody    json.RawMessage `json:"jsonBody"`
+	Status      string          `json:"status"`
+	Grant       []int           `json:"grant"`
+	LoginsGrant []string        `json:"-"`
+	CreatedAt   time.Time       `json:"createdAt"`
+	UpdatedAt   time.Time       `json:"updatedAt"`
 }
 
 type Doc struct {

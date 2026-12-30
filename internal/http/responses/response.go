@@ -5,6 +5,8 @@ import (
 	"net/http"
 
 	"github.com/labstack/echo/v4"
+	"github.com/leonid6372/docs-service/pkg/log"
+	"go.uber.org/zap"
 )
 
 type errorBody struct {
@@ -41,9 +43,20 @@ type CodedError interface {
 	HTTPStatus() int
 }
 
-func ErrorFrom(c echo.Context, err error) error {
+func ErrorFrom(c echo.Context, originalErr, appErr error) error {
+	defer func() {
+		if originalErr != nil {
+			log.Error(
+				"error response",
+				zap.String("path", c.Request().URL.Path),
+				zap.Any("body", c.Request().Body),
+				zap.Error(originalErr),
+			)
+		}
+	}()
+
 	var codeErr CodedError
-	if errors.As(err, &codeErr) {
+	if errors.As(appErr, &codeErr) {
 		return Error(c, codeErr.HTTPStatus(), codeErr.Code(), codeErr.Text())
 	}
 	return Error(c, http.StatusInternalServerError, 500, "internal server error")

@@ -46,7 +46,7 @@ func (s *Service) CreateUserToken(ctx context.Context, userID int) (string, erro
 func generateBase64Token() (string, []byte, error) {
 	bytes := make([]byte, 18)
 	if _, err := rand.Read(bytes); err != nil {
-		return "", nil, err
+		return "", nil, errs.NewStack(err)
 	}
 	token := base64.RawURLEncoding.EncodeToString(bytes)
 	digest := sha256.Sum256([]byte(token))
