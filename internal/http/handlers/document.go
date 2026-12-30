@@ -79,7 +79,7 @@ func (h *Handlers) CreateDocument(c echo.Context) error {
 	}
 
 	document := &domains.Document{
-		UserID: userID, Name: meta.Name, IsPublic: meta.IsPublic, IsFile: meta.IsFile, Grant: meta.Grant,
+		UserID: userID, Name: meta.Name, IsPublic: meta.IsPublic, IsFile: meta.IsFile, LoginsGrant: meta.LoginsGrant,
 	}
 	data := &responses.CreateDocumentData{}
 	if meta.IsFile {
