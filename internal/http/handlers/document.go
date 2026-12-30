@@ -126,10 +126,9 @@ func (h *Handlers) CreateDocument(c echo.Context) error {
 // @Tags Documents
 // @Description GET returns JSON content in the data field or raw file bytes with the stored media type.
 // @Description HEAD returns the same status and headers without a response body, including on errors.
-// @Accept json
 // @Produce json,octet-stream
 // @Param id path string true "Document ID" format(uuid)
-// @Param body body requests.TokenRequest true "Session token required for both GET and HEAD"
+// @Param token query string true "Session token"
 // @Success 200 {object} object{data=any} "JSON document, raw file bytes, or headers only for HEAD"
 // @Header 200 {string} Content-Type "Document media type"
 // @Header 200 {string} ETag "Quoted entity tag"

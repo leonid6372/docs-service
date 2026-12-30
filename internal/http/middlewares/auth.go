@@ -2,6 +2,7 @@ package middlewares
 
 import (
 	"errors"
+	"net/http"
 
 	"github.com/labstack/echo/v4"
 
@@ -37,9 +38,14 @@ func Authenticate(c echo.Context, sessions *sessions.Service, token string) (int
 func AuthMW(sessions *sessions.Service) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
-			req := new(requests.TokenRequest)
-			if err := c.Bind(req); err != nil {
-				return responses.ErrorFrom(c, apperrs.ErrUnauthorized)
+			var req requests.TokenRequest
+			switch c.Request().Method {
+			case http.MethodGet, http.MethodHead:
+				req.Token = c.QueryParam("token")
+			default:
+				if err := c.Bind(&req); err != nil {
+					return responses.ErrorFrom(c, apperrs.ErrUnauthorized)
+				}
 			}
 
 			userID, err := Authenticate(c, sessions, req.Token)

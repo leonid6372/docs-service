@@ -104,8 +104,6 @@ func request(handler http.Handler, method, path, body string) *httptest.Response
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
-	} else {
-		req.Header.Set("Authorization", "Bearer token")
 	}
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -116,6 +114,7 @@ func TestSwagger(t *testing.T) {
 	server := testServer(t, new(store), new(sessionStore))
 	get := func(path string, status int) *httptest.ResponseRecorder {
 		t.Helper()
+		path = "/api" + path
 		rec := httptest.NewRecorder()
 		server.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != status {
@@ -206,9 +205,22 @@ func TestDocumentUpload(t *testing.T) {
 	}
 }
 
+func TestDocumentByIDQueryToken(t *testing.T) {
+	path := "/api/docs/" + uuid.NewString()
+	handler := testServer(t, new(store), &sessionStore{user: 1})
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		if rec := request(handler, method, path, `{"token":"test"}`); rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s with body token returned %d, want 401", method, rec.Code)
+		}
+		if rec := request(handler, method, path+"?token=test", "{"); rec.Code != http.StatusNotFound {
+			t.Errorf("%s with query token and invalid body returned %d, want 404 for missing document", method, rec.Code)
+		}
+	}
+}
+
 func TestFileHeadAndGet(t *testing.T) {
 	id := uuid.New()
-	path := "/api/docs/" + id.String()
+	path := "/api/docs/" + id.String() + "?token=test"
 	data := &store{doc: &domains.Document{ID: id, UserID: 1, IsFile: true, Size: 3, Mime: "text/plain", Etag: "tag", UpdatedAt: time.Unix(0, 0)}}
 	auth := &sessionStore{user: 1}
 	handler := testServer(t, data, auth)
@@ -243,37 +255,37 @@ func TestListCacheAndDelete(t *testing.T) {
 		t.Fatal(rec.Body)
 	}
 	for _, tc := range []struct {
-		query           string
+		body            string
 		status, queries int
 	}{
-		{"limit=2", 200, 1},
-		{"limit=1", 200, 2},
-		{"limit=1&key=name&value=abc", 200, 3},
-		{"limit=1&key=bad&value=x", 400, 4},
+		{`{"token":"abc","limit":2}`, 200, 1},
+		{`{"token":"abc","limit":1}`, 200, 2},
+		{`{"token":"abc","limit":1,"key":"name","value":"abc"}`, 200, 3},
+		{`{"token":"abc","limit":1,"key":"bad","value":"x"}`, 400, 4},
 	} {
-		rec := request(handler, "GET", "/api/docs?"+tc.query, "")
+		rec := request(handler, "GET", "/api/docs", tc.body)
 		if rec.Code != tc.status || data.queries != tc.queries {
-			t.Fatalf("%s got %d, queries %d", tc.query, rec.Code, data.queries)
+			t.Fatalf("%s got %d, queries %d", tc.body, rec.Code, data.queries)
 		}
 	}
 	auth.user = 2
-	if rec := request(handler, "GET", "/api/docs?limit=1&login=owner", ""); rec.Code != 200 || data.viewer != 2 || data.owner != 1 {
+	if rec := request(handler, "GET", "/api/docs", `{"token":"abc","limit":1,"login":"owner"}`); rec.Code != 200 || data.viewer != 2 || data.owner != 1 {
 		t.Fatal("owner and viewer must remain distinct")
 	}
-	if rec := request(handler, "GET", path, ""); rec.Code != 200 {
+	if rec := request(handler, "GET", path+"?token=abc", ""); rec.Code != 200 {
 		t.Fatal(rec.Body)
 	}
-	if rec := request(handler, "DELETE", path, ""); rec.Code != 403 {
+	if rec := request(handler, "DELETE", path, `{"token":"abc"}`); rec.Code != 403 {
 		t.Fatal("reader deleted document")
 	}
 	auth.user = 1
-	if rec := request(handler, "DELETE", path, ""); rec.Code != 200 {
+	if rec := request(handler, "DELETE", path, `{"token":"abc"}`); rec.Code != 200 {
 		t.Fatal(rec.Body)
 	}
-	if rec := request(handler, "GET", path, ""); rec.Code != 404 {
+	if rec := request(handler, "GET", path+"?token=abc", ""); rec.Code != 404 {
 		t.Fatal("stale cached document")
 	}
-	if rec := request(handler, "GET", "/api/docs?limit=1&key=name&value=abc", ""); rec.Code != 200 || data.queries != 6 {
+	if rec := request(handler, "GET", "/api/docs", `{"token":"abc","limit":1,"key":"name","value":"abc"}`); rec.Code != 200 || data.queries != 6 {
 		t.Fatal("stale cached list")
 	}
 }
