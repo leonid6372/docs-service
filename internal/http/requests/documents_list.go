@@ -3,11 +3,11 @@ package requests
 import "fmt"
 
 type ListRequest struct {
-	Token string `json:"token"`
-	Login string `json:"login"`
-	Key   string `json:"key"`
-	Value string `json:"value"`
-	Limit int    `json:"limit"`
+	Token string `query:"token"`
+	Login string `query:"login"`
+	Key   string `query:"key"`
+	Value string `query:"value"`
+	Limit int    `query:"limit"`
 }
 
 func (r *ListRequest) Validate() error {

@@ -245,31 +245,56 @@ func TestFileHeadAndGet(t *testing.T) {
 	}
 }
 
+func TestDocumentsListQueryParams(t *testing.T) {
+	handler := testServer(t, new(store), &sessionStore{user: 1})
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		for _, tc := range []struct {
+			query, body string
+			status      int
+		}{
+			{"token=abc&limit=2", "{", http.StatusOK},
+			{"", `{"token":"abc","limit":2}`, http.StatusUnauthorized},
+			{"token=abc", `{"limit":2}`, http.StatusBadRequest},
+			{"token=abc&limit=invalid", "", http.StatusBadRequest},
+			{"token=abc&limit=0", "", http.StatusBadRequest},
+			{"token=abc&limit=2&key=name", "", http.StatusBadRequest},
+			{"token=abc&limit=2&value=test", "", http.StatusBadRequest},
+		} {
+			rec := request(handler, method, "/api/docs?"+tc.query, tc.body)
+			if rec.Code != tc.status {
+				t.Errorf("%s %q returned %d, want %d", method, tc.query, rec.Code, tc.status)
+			}
+			if method == http.MethodHead && rec.Body.Len() != 0 {
+				t.Errorf("HEAD %q returned a response body", tc.query)
+			}
+		}
+	}
+}
+
 func TestListCacheAndDelete(t *testing.T) {
 	id := uuid.New()
 	path := "/api/docs/" + id.String()
 	data := &store{doc: &domains.Document{ID: id, UserID: 1, Grant: []int{2}, JSONBody: []byte("{}"), Mime: "application/json"}}
 	auth := &sessionStore{user: 1}
 	handler := testServer(t, data, auth)
-	if rec := request(handler, "GET", "/api/docs", `{"token":"abc","limit":2}`); rec.Code != 200 {
-		t.Fatal(rec.Body)
-	}
+	const listPath = "/api/docs?token=abc&"
 	for _, tc := range []struct {
-		body            string
+		query           string
 		status, queries int
 	}{
-		{`{"token":"abc","limit":2}`, 200, 1},
-		{`{"token":"abc","limit":1}`, 200, 2},
-		{`{"token":"abc","limit":1,"key":"name","value":"abc"}`, 200, 3},
-		{`{"token":"abc","limit":1,"key":"bad","value":"x"}`, 400, 4},
+		{"limit=2", 200, 1},
+		{"limit=2", 200, 1},
+		{"limit=1", 200, 2},
+		{"limit=1&key=name&value=abc", 200, 3},
+		{"limit=1&key=bad&value=x", 400, 4},
 	} {
-		rec := request(handler, "GET", "/api/docs", tc.body)
+		rec := request(handler, "GET", listPath+tc.query, "")
 		if rec.Code != tc.status || data.queries != tc.queries {
-			t.Fatalf("%s got %d, queries %d", tc.body, rec.Code, data.queries)
+			t.Fatalf("%s got %d, queries %d", tc.query, rec.Code, data.queries)
 		}
 	}
 	auth.user = 2
-	if rec := request(handler, "GET", "/api/docs", `{"token":"abc","limit":1,"login":"owner"}`); rec.Code != 200 || data.viewer != 2 || data.owner != 1 {
+	if rec := request(handler, "GET", listPath+"limit=1&login=owner", ""); rec.Code != 200 || data.viewer != 2 || data.owner != 1 {
 		t.Fatal("owner and viewer must remain distinct")
 	}
 	if rec := request(handler, "GET", path+"?token=abc", ""); rec.Code != 200 {
@@ -285,7 +310,7 @@ func TestListCacheAndDelete(t *testing.T) {
 	if rec := request(handler, "GET", path+"?token=abc", ""); rec.Code != 404 {
 		t.Fatal("stale cached document")
 	}
-	if rec := request(handler, "GET", "/api/docs", `{"token":"abc","limit":1,"key":"name","value":"abc"}`); rec.Code != 200 || data.queries != 6 {
+	if rec := request(handler, "GET", listPath+"limit=1&key=name&value=abc", ""); rec.Code != 200 || data.queries != 6 {
 		t.Fatal("stale cached list")
 	}
 }

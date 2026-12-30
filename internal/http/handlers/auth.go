@@ -101,6 +101,9 @@ func (h *Handlers) Login(c echo.Context) error {
 func (h *Handlers) Logout(c echo.Context) error {
 	ctx := c.Request().Context()
 	token := c.Param("token")
+	if len(token) != 18 {
+		return responses.ErrorFrom(c, apperrs.ErrRequestValidation)
+	}
 
 	if err := h.sessionsService.Logout(ctx, token); err != nil {
 		return responses.ErrorFrom(c, err)
