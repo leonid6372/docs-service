@@ -26,7 +26,7 @@ import (
 // @Description For uploads, use multipart/form-data and set file to true and mime to the file's media type in meta.
 // @Accept mpfd,x-www-form-urlencoded
 // @Produce json
-// @Param meta formData string true "JSON metadata with name, session token, file flag, optional public flag and grant list of user IDs" example({"name":"notes","token":"session-token","file":false,"public":false,"grant":[42]})
+// @Param meta formData string true "JSON metadata with name, session token, file flag, optional public flag and grant list of user logins" example({"name":"notes","token":"session-token","file":false,"public":false,"grant":["reader01"]})
 // @Param json formData string false "JSON content, required when meta.file is false" example({"text":"Hello"})
 // @Param file formData file false "Single file, required when meta.file is true"
 // @Success 200 {object} object{data=object{json=any,file=string}} "Submitted JSON content or file name"

@@ -36,20 +36,28 @@ func (r *documentsRepo) CreateFileDocument(ctx context.Context, document *domain
 }
 
 func (r *documentsRepo) createDocument(ctx context.Context, document *domains.Document, status string) error {
-	// Insert the document and its grants atomically, including when the grant list is empty.
-	const query = `WITH created AS (
+	// Keep unmatched logins as NULL so a single unknown recipient prevents the entire insert.
+	const query = `WITH recipients AS (
+		SELECT DISTINCT u.id
+		FROM unnest($10::text[]) AS requested(login)
+		LEFT JOIN users u ON u.login = requested.login
+	), created AS (
 		INSERT INTO documents (id, user_id, name, is_public, is_file, size, mime, json_body, status)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9
+		WHERE NOT EXISTS (SELECT 1 FROM recipients WHERE id IS NULL)
 		RETURNING id, etag, status, created_at, updated_at
 	), granted AS (
 		INSERT INTO document_grants (document_id, user_id)
-		SELECT DISTINCT created.id, uid FROM created CROSS JOIN unnest($10::bigint[]) AS grants(uid)
+		SELECT created.id, recipients.id FROM created CROSS JOIN recipients
 	)
 	SELECT id, etag, status, created_at, updated_at FROM created`
 
 	err := r.psql.QueryRow(ctx, query, uuid.New(), document.UserID, document.Name, document.IsPublic,
-		document.IsFile, document.Size, document.Mime, document.JSONBody, status, document.Grant,
+		document.IsFile, document.Size, document.Mime, document.JSONBody, status, document.LoginsGrant,
 	).Scan(&document.ID, &document.Etag, &document.Status, &document.CreatedAt, &document.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return apperrs.ErrRequestValidation
+	}
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23503" && pgErr.ConstraintName == "document_grants_user_id_fkey" {
 		return apperrs.ErrRequestValidation

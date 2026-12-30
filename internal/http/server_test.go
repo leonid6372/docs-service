@@ -199,12 +199,13 @@ func TestSwagger(t *testing.T) {
 
 func TestDocumentUpload(t *testing.T) {
 	const fileMeta = `{"name":"sample","file":true,"mime":"text/plain","token":"test"}`
-	const jsonMeta = `{"name":"sample","token":"test"}`
+	const jsonMeta = `{"name":"sample","token":"test","grant":["reader01"]}`
 	for _, tc := range []struct {
 		name, meta, body, file string
 		status                 int
 	}{
 		{"json", jsonMeta, `{"value":1}`, "", 200},
+		{"numeric grant", `{"name":"sample","token":"test","grant":[42]}`, "{}", "", 400},
 		{"file", fileMeta, "", "abc", 200},
 		{"missing token", `{"name":"sample"}`, "{}", "", 401},
 		{"malformed metadata", "{", "{}", "", 400},
@@ -258,6 +259,9 @@ func TestDocumentUpload(t *testing.T) {
 			}
 			if doc.IsFile && doc.JSONBody != nil {
 				t.Fatal("file must have SQL NULL body")
+			}
+			if !doc.IsFile && (len(doc.LoginsGrant) != 1 || doc.LoginsGrant[0] != "reader01") {
+				t.Fatalf("grant logins = %v", doc.LoginsGrant)
 			}
 			if doc.IsFile && !strings.Contains(rec.Body.String(), `"file":"sample"`) {
 				t.Fatalf("missing uploaded file name in %s", rec.Body)
