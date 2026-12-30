@@ -31,6 +31,8 @@ func NewServer(parentCtx context.Context, addr string, sessionsService *sessions
 	e.HideBanner = true
 	e.Validator = new(requests.Validator)
 
+	e.Use(middlewares.NotImplemented())
+
 	apiRoutes := e.Group("/api")
 
 	apiRoutes.GET("/swagger", func(c echo.Context) error {
@@ -41,17 +43,18 @@ func NewServer(parentCtx context.Context, addr string, sessionsService *sessions
 	apiRoutes.Add(http.MethodPost, "/register", h.Register)
 	apiRoutes.Add(http.MethodPost, "/auth", h.Login)
 	apiRoutes.Add(http.MethodPost, "/auth/:token", h.Logout)
+	apiRoutes.Any("/auth/:token/*", h.NotImplemented)
 
 	authMW := middlewares.AuthMW(sessionsService)
 
 	apiRoutes.Add(http.MethodPost, "/docs", h.CreateDocument)
-	apiRoutes.Add(http.MethodGet, "/docs/:id", h.GetDocumentByID, authMW)
-	apiRoutes.Add(http.MethodHead, "/docs/:id", h.GetDocumentByID, authMW)
-
 	apiRoutes.Add(http.MethodGet, "/docs", h.GetDocumentsList, authMW)
 	apiRoutes.Add(http.MethodHead, "/docs", h.GetDocumentsList, authMW)
 
+	apiRoutes.Add(http.MethodGet, "/docs/:id", h.GetDocumentByID, authMW)
+	apiRoutes.Add(http.MethodHead, "/docs/:id", h.GetDocumentByID, authMW)
 	apiRoutes.Add(http.MethodDelete, "/docs/:id", h.DeleteDocumentByID, authMW)
+	apiRoutes.Any("/docs/:id/*", h.NotImplemented)
 
 	return &Server{
 		ctx:  ctx,

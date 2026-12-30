@@ -28,4 +28,6 @@ var (
 	ErrForbidden = &AppError{code: 40301, text: "forbidden", httpStatus: 403}
 
 	ErrNotFound = &AppError{code: 40401, text: "resource not found", httpStatus: 404}
+
+	ErrNotImplemented = &AppError{code: 50101, text: "endpoint not implemented", httpStatus: 501}
 )
