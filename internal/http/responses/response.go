@@ -5,8 +5,9 @@ import (
 	"net/http"
 
 	"github.com/labstack/echo/v4"
-	"github.com/leonid6372/docs-service/pkg/log"
 	"go.uber.org/zap"
+
+	"github.com/leonid6372/docs-service/pkg/log"
 )
 
 type errorBody struct {

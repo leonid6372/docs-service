@@ -5,21 +5,22 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/leonid6372/docs-service/pkg/errs"
 )
 
 const cleanupLockKey int64 = 1001
 
-type CleanupLocker struct {
+type Locker struct {
 	pool *pgxpool.Pool
 }
 
-func NewCleanupLocker(pool *pgxpool.Pool) *CleanupLocker {
-	return &CleanupLocker{pool: pool}
+func NewLocker(pool *pgxpool.Pool) *Locker {
+	return &Locker{pool: pool}
 }
 
-// WithCleanupLock skips this run if another replica is cleaning.
-func (l *CleanupLocker) WithCleanupLock(ctx context.Context, run func()) (err error) {
+// DoWithLock skips this run if another replica is doing.
+func (l *Locker) DoWithLock(ctx context.Context, do func()) (err error) {
 	conn, err := l.pool.Acquire(ctx)
 	if err != nil {
 		return errs.NewStack(err)
@@ -51,7 +52,7 @@ func (l *CleanupLocker) WithCleanupLock(ctx context.Context, run func()) (err er
 		}
 	}()
 
-	run()
+	do()
 
 	return nil
 }

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"github.com/labstack/echo/v4"
+
 	"github.com/leonid6372/docs-service/internal/domains/apperrs"
 	"github.com/leonid6372/docs-service/internal/domains/documents"
 	"github.com/leonid6372/docs-service/internal/domains/sessions"

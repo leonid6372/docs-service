@@ -11,18 +11,18 @@ import (
 	"github.com/leonid6372/docs-service/pkg/log"
 )
 
-type CleanupLocker interface {
-	WithCleanupLock(ctx context.Context, run func()) error
+type Locker interface {
+	DoWithLock(ctx context.Context, do func()) error
 }
 
 type CacheInvalidator interface {
-	InvalidateDocument(uuid.UUID)
-	InvalidateLists(int)
+	InvalidateDocument(documentID uuid.UUID)
+	InvalidateLists(userID int)
 }
 
 type Scheduler struct {
 	uploadTimeout time.Duration
-	locker        CleanupLocker
+	locker        Locker
 	documentsRepo domains.DocumentsRepo
 	filesRepo     domains.FilesRepo
 	cache         CacheInvalidator
@@ -30,7 +30,7 @@ type Scheduler struct {
 
 func NewScheduler(
 	uploadTimeout time.Duration,
-	locker CleanupLocker,
+	locker Locker,
 	documentsRepo domains.DocumentsRepo,
 	filesRepo domains.FilesRepo,
 	cache CacheInvalidator,
@@ -59,7 +59,7 @@ func (s *Scheduler) StartCleaning(ctx context.Context) {
 }
 
 func (s *Scheduler) clean(ctx context.Context) {
-	err := s.locker.WithCleanupLock(ctx, func() {
+	err := s.locker.DoWithLock(ctx, func() {
 		s.cleanDocuments(ctx)
 	})
 	if err != nil {
