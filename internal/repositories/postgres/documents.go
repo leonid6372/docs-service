@@ -13,7 +13,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/leonid6372/docs-service/internal/domains"
-	"github.com/leonid6372/docs-service/internal/domains/apperrs"
 	"github.com/leonid6372/docs-service/pkg/errs"
 )
 
@@ -55,12 +54,9 @@ func (r *documentsRepo) createDocument(ctx context.Context, document *domains.Do
 	err := r.psql.QueryRow(ctx, query, uuid.New(), document.UserID, document.Name, document.IsPublic,
 		document.IsFile, document.Size, document.Mime, document.JSONBody, status, document.LoginsGrant,
 	).Scan(&document.ID, &document.Etag, &document.Status, &document.CreatedAt, &document.UpdatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return apperrs.ErrRequestValidation
-	}
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23503" && pgErr.ConstraintName == "document_grants_user_id_fkey" {
-		return apperrs.ErrRequestValidation
+		return ErrInvalidUserID
 	}
 	return errs.NewStack(err)
 }
@@ -151,7 +147,7 @@ func (r *documentsRepo) GetDocumentByID(ctx context.Context, id uuid.UUID) (*dom
 		return nil, ErrNotFound
 	}
 	if err != nil {
-		return nil, err
+		return nil, errs.NewStack(err)
 	}
 
 	return document.ToDomain(), nil
@@ -189,19 +185,19 @@ func (r *documentsRepo) GetDocsList(ctx context.Context, viewerID, ownerID, limi
 		case "id":
 			id, err := uuid.Parse(value)
 			if err != nil {
-				return nil, apperrs.ErrRequestValidation
+				return nil, ErrInvalidFilter
 			}
 			query += " AND d.id = $3"
 			args = append(args, id)
 		case "created_at":
 			createdAt, err := time.Parse(time.RFC3339Nano, value)
 			if err != nil {
-				return nil, apperrs.ErrRequestValidation
+				return nil, ErrInvalidFilter
 			}
 			query += " AND d.created_at = $3"
 			args = append(args, createdAt)
 		default:
-			return nil, ErrFilterKey
+			return nil, ErrInvalidFilter
 		}
 	}
 

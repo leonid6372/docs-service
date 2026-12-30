@@ -29,23 +29,23 @@ func (h *Handlers) Register(c echo.Context) error {
 	req := new(requests.RegisterRequest)
 
 	if err := c.Bind(req); err != nil {
-		return responses.ErrorFrom(c, apperrs.ErrRequestValidation)
+		return responses.ErrorFrom(c, err, apperrs.ErrRequestValidation)
 	}
 
 	if err := c.Validate(req); err != nil {
-		return responses.ErrorFrom(c, apperrs.ErrRequestValidation)
+		return responses.ErrorFrom(c, err, apperrs.ErrRequestValidation)
 	}
 
 	if req.Token != h.sessionsService.AdminToken {
-		return responses.ErrorFrom(c, apperrs.ErrForbidden)
+		return responses.ErrorFrom(c, nil, apperrs.ErrForbidden)
 	}
 
 	if err := h.usersService.CreateNewUser(ctx, req.Login, req.Password); err != nil {
 		if errors.Is(err, postgres.ErrLoginDuplicate) {
-			return responses.ErrorFrom(c, apperrs.ErrLoginDuplicate)
+			return responses.ErrorFrom(c, nil, apperrs.ErrLoginDuplicate)
 		}
 
-		return responses.ErrorFrom(c, err)
+		return responses.ErrorFrom(c, err, err)
 	}
 
 	return responses.OK(c, &responses.RegisterResponse{Login: req.Login}, nil)
@@ -67,24 +67,24 @@ func (h *Handlers) Login(c echo.Context) error {
 	req := new(requests.LoginRequest)
 
 	if err := c.Bind(req); err != nil {
-		return responses.ErrorFrom(c, apperrs.ErrRequestValidation)
+		return responses.ErrorFrom(c, err, apperrs.ErrRequestValidation)
 	}
 
 	if err := c.Validate(req); err != nil {
-		return responses.ErrorFrom(c, apperrs.ErrRequestValidation)
+		return responses.ErrorFrom(c, err, apperrs.ErrRequestValidation)
 	}
 
 	userID, err := h.usersService.CheckUserPassword(ctx, req.Login, req.Password)
 	if errors.Is(err, postgres.ErrNotFound) || errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) {
-		return responses.ErrorFrom(c, apperrs.ErrUnauthorized)
+		return responses.ErrorFrom(c, nil, apperrs.ErrUnauthorized)
 	}
 	if err != nil {
-		return responses.ErrorFrom(c, err)
+		return responses.ErrorFrom(c, err, err)
 	}
 
 	token, err := h.sessionsService.CreateUserToken(ctx, userID)
 	if err != nil {
-		return responses.ErrorFrom(c, err)
+		return responses.ErrorFrom(c, err, err)
 	}
 
 	return responses.OK(c, &responses.LoginResponse{Token: token}, nil)
@@ -102,11 +102,11 @@ func (h *Handlers) Logout(c echo.Context) error {
 	ctx := c.Request().Context()
 	token := c.Param("token")
 	if token == "" {
-		return responses.ErrorFrom(c, apperrs.ErrRequestValidation)
+		return responses.ErrorFrom(c, nil, apperrs.ErrRequestValidation)
 	}
 
 	if err := h.sessionsService.Logout(ctx, token); err != nil {
-		return responses.ErrorFrom(c, err)
+		return responses.ErrorFrom(c, err, err)
 	}
 
 	return responses.OK(c, nil, nil)

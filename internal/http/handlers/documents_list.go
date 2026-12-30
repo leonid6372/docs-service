@@ -32,20 +32,16 @@ import (
 // @Router /api/docs [get]
 // @Router /api/docs [head]
 func (h *Handlers) GetDocumentsList(c echo.Context) error {
+	userID := c.Get(middlewares.UserIDKey).(int)
 	ctx := c.Request().Context()
 	req := new(requests.ListRequest)
 
 	if err := c.Bind(req); err != nil {
-		return responses.ErrorFrom(c, apperrs.ErrRequestValidation)
+		return responses.ErrorFrom(c, err, apperrs.ErrRequestValidation)
 	}
 
 	if err := c.Validate(req); err != nil {
-		return responses.ErrorFrom(c, apperrs.ErrRequestValidation)
-	}
-
-	userID, err := middlewares.Authenticate(c, h.sessionsService, req.Token)
-	if err != nil {
-		return responses.ErrorFrom(c, err)
+		return responses.ErrorFrom(c, err, apperrs.ErrRequestValidation)
 	}
 
 	withFilter := (req.Key != "" && req.Value != "")
@@ -58,13 +54,13 @@ func (h *Handlers) GetDocumentsList(c echo.Context) error {
 		Limit:      req.Limit,
 	})
 	if errors.Is(err, postgres.ErrNotFound) {
-		return responses.ErrorFrom(c, apperrs.ErrNotFound)
+		return responses.ErrorFrom(c, nil, apperrs.ErrNotFound)
 	}
-	if errors.Is(err, postgres.ErrFilterKey) {
-		return responses.ErrorFrom(c, apperrs.ErrFilterKey)
+	if errors.Is(err, postgres.ErrInvalidFilter) {
+		return responses.ErrorFrom(c, nil, apperrs.ErrInvalidFilter)
 	}
 	if err != nil {
-		return responses.ErrorFrom(c, err)
+		return responses.ErrorFrom(c, err, err)
 	}
 
 	if c.Request().Method == http.MethodHead {

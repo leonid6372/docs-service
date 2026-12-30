@@ -11,6 +11,7 @@ import (
 	"github.com/leonid6372/docs-service/internal/http/requests"
 	"github.com/leonid6372/docs-service/internal/http/responses"
 	"github.com/leonid6372/docs-service/internal/repositories/postgres"
+	"github.com/leonid6372/docs-service/pkg/errs"
 )
 
 const UserIDKey = "userID"
@@ -26,7 +27,7 @@ func Authenticate(c echo.Context, sessions *sessions.Service, token string) (int
 		return 0, apperrs.ErrUnauthorized
 	}
 	if err != nil {
-		return 0, err
+		return 0, errs.NewStack(err)
 	}
 	if expired {
 		return 0, apperrs.ErrTokenExpired
@@ -44,13 +45,13 @@ func AuthMW(sessions *sessions.Service) echo.MiddlewareFunc {
 				req.Token = c.QueryParam("token")
 			default:
 				if err := c.Bind(&req); err != nil {
-					return responses.ErrorFrom(c, apperrs.ErrUnauthorized)
+					return responses.ErrorFrom(c, err, apperrs.ErrUnauthorized)
 				}
 			}
 
 			userID, err := Authenticate(c, sessions, req.Token)
 			if err != nil {
-				return responses.ErrorFrom(c, err)
+				return responses.ErrorFrom(c, err, err)
 			}
 
 			c.Set(UserIDKey, userID)

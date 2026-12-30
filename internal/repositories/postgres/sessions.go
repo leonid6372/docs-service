@@ -48,7 +48,7 @@ func (r *sessionsRepo) GetSessionByDigest(ctx context.Context, digest []byte) (*
 		return nil, ErrNotFound
 	}
 	if err != nil {
-		return nil, err
+		return nil, errs.NewStack(err)
 	}
 
 	return session.ToDomain(), nil

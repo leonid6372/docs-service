@@ -12,7 +12,8 @@ import (
 var (
 	ErrLoginDuplicate = errors.New("login duplicate ")
 	ErrNotFound       = errors.New("not found")
-	ErrFilterKey      = errors.New("invalid filter key")
+	ErrInvalidUserID  = errors.New("invalid user id")
+	ErrInvalidFilter  = errors.New("invalid filter")
 	ErrDidNotOwnLock  = errors.New("did not own the lock")
 )
 
