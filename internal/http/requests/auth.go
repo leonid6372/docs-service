@@ -11,8 +11,8 @@ type TokenRequest struct {
 }
 
 func (r *TokenRequest) Validate() error {
-	if len(r.Token) != 18 {
-		return fmt.Errorf("invalid token")
+	if r.Token == "" {
+		return fmt.Errorf("empty token")
 	}
 
 	return nil
@@ -25,8 +25,8 @@ type RegisterRequest struct {
 }
 
 func (r *RegisterRequest) Validate() error {
-	if len(r.Token) != 18 {
-		return fmt.Errorf("invalid token")
+	if r.Token == "" {
+		return fmt.Errorf("empty token")
 	}
 
 	if !regexp.ValidLogin(r.Login) {

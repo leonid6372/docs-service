@@ -17,31 +17,60 @@ import (
 	"github.com/leonid6372/docs-service/internal/domains"
 	"github.com/leonid6372/docs-service/internal/domains/documents"
 	"github.com/leonid6372/docs-service/internal/domains/sessions"
+	"github.com/leonid6372/docs-service/internal/domains/users"
 	"github.com/leonid6372/docs-service/internal/http/handlers"
 	"github.com/leonid6372/docs-service/internal/repositories/postgres"
 	"github.com/leonid6372/docs-service/pkg/lrucache"
 )
 
 type sessionStore struct {
-	domains.SessionsRepo
-	user int
-	err  error
+	user    int
+	session *domains.Session
+	err     error
 }
 
-func (s *sessionStore) GetSessionByDigest(context.Context, []byte) (*domains.Session, error) {
-	return &domains.Session{UserID: s.user, ExpiresAt: time.Now().UTC().Add(time.Hour)}, s.err
+func (s *sessionStore) CreateSession(_ context.Context, session *domains.Session) error {
+	if s.err != nil {
+		return s.err
+	}
+	s.session = session
+	return nil
+}
+
+func (s *sessionStore) GetSessionByDigest(_ context.Context, digest []byte) (*domains.Session, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	if s.user != 0 {
+		return &domains.Session{UserID: s.user, ExpiresAt: time.Now().Add(time.Hour)}, nil
+	}
+	if s.session == nil || !bytes.Equal(digest, s.session.TokenDigest) {
+		return nil, postgres.ErrNotFound
+	}
+	return s.session, nil
+}
+
+func (s *sessionStore) DeleteSessionByDigest(_ context.Context, digest []byte) error {
+	if s.err != nil {
+		return s.err
+	}
+	if s.session != nil && bytes.Equal(digest, s.session.TokenDigest) {
+		s.session = nil
+	}
+	return nil
 }
 
 type store struct {
 	domains.DocumentsRepo
 	domains.FilesRepo
-	domains.UsersRepo
+	account            *domains.User
 	doc                *domains.Document
 	downloads, queries int
 	viewer, owner      int
 }
 
 func (s *store) CreateJSONDocument(_ context.Context, doc *domains.Document) error {
+	doc.ID = uuid.New()
 	s.doc = doc
 	return nil
 }
@@ -55,8 +84,8 @@ func (s *store) UploadFile(context.Context, *domains.Document) (string, error) {
 	return "test-etag", nil
 }
 
-func (s *store) GetDocumentByID(context.Context, uuid.UUID) (*domains.Document, error) {
-	if s.doc == nil {
+func (s *store) GetDocumentByID(_ context.Context, id uuid.UUID) (*domains.Document, error) {
+	if s.doc == nil || s.doc.ID != id {
 		return nil, postgres.ErrNotFound
 	}
 	return s.doc, nil
@@ -76,8 +105,20 @@ func (s *store) DeleteDocumentByIDs(context.Context, []uuid.UUID) error {
 	return nil
 }
 
-func (s *store) GetUserByLogin(context.Context, string) (*domains.User, error) {
-	return &domains.User{ID: 1}, nil
+func (s *store) CreateUser(_ context.Context, user *domains.User) error {
+	if s.account != nil && s.account.Login == user.Login {
+		return postgres.ErrLoginDuplicate
+	}
+	user.ID = 1
+	s.account = user
+	return nil
+}
+
+func (s *store) GetUserByLogin(_ context.Context, login string) (*domains.User, error) {
+	if s.account == nil || s.account.Login != login {
+		return nil, postgres.ErrNotFound
+	}
+	return s.account, nil
 }
 
 func (s *store) GetDocsList(_ context.Context, viewer, owner, limit int, key, value string, filter bool) ([]domains.Doc, error) {
@@ -93,11 +134,16 @@ func (s *store) SendMessage(string, any) error { return nil }
 
 func testServer(t *testing.T, data *store, auth *sessionStore) http.Handler {
 	t.Helper()
+	return testServerWithAdmin(t, data, auth, "test-admin-token01")
+}
+
+func testServerWithAdmin(t *testing.T, data *store, auth *sessionStore, adminToken string) http.Handler {
+	t.Helper()
 	docs, _ := lrucache.NewLRUCache[string](3)
 	lists, _ := lrucache.NewLRUCache[int](3)
 	service := documents.NewService(1, data, data, data, docs, lists, data)
-	tokens := sessions.NewService("", 60, auth)
-	return NewServer(t.Context(), "", tokens, handlers.NewHandlers(nil, tokens, service)).echo
+	tokens := sessions.NewService(adminToken, 60, auth)
+	return NewServer(t.Context(), "", tokens, handlers.NewHandlers(users.NewService(data), tokens, service)).echo
 }
 
 func request(handler http.Handler, method, path, body string) *httptest.ResponseRecorder {
@@ -110,11 +156,22 @@ func request(handler http.Handler, method, path, body string) *httptest.Response
 	return rec
 }
 
+func TestSwaggerRedirect(t *testing.T) {
+	server := testServer(t, new(store), new(sessionStore))
+	rec := request(server, "GET", "/api/swagger", "")
+	location := rec.Header().Get("Location")
+	if rec.Code != http.StatusFound || location == "" {
+		t.Fatalf("expected Swagger redirect, got %d to %q", rec.Code, location)
+	}
+	if dest := request(server, "GET", location, ""); dest.Code != 200 || !strings.Contains(dest.Body.String(), "SwaggerUIBundle") {
+		t.Fatalf("Swagger redirect to %q returned %d, want the Swagger UI", location, dest.Code)
+	}
+}
+
 func TestSwagger(t *testing.T) {
 	server := testServer(t, new(store), new(sessionStore))
 	get := func(path string, status int) *httptest.ResponseRecorder {
 		t.Helper()
-		path = "/api" + path
 		rec := httptest.NewRecorder()
 		server.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != status {
@@ -123,19 +180,16 @@ func TestSwagger(t *testing.T) {
 		return rec
 	}
 
-	if location := get("/swagger", http.StatusFound).Header().Get("Location"); location != "/swagger/index.html" {
-		t.Errorf("GET %s redirected to %q", "/swagger", location)
-	}
-	if !strings.Contains(get("/swagger/index.html", http.StatusOK).Body.String(), "SwaggerUIBundle") {
+	if !strings.Contains(get("/api/swagger/index.html", http.StatusOK).Body.String(), "SwaggerUIBundle") {
 		t.Error("missing Swagger UI")
 	}
-	get("/swagger/swagger-ui-bundle.js", http.StatusOK)
-	get("/swagger/swagger-ui.css", http.StatusOK)
+	get("/api/swagger/swagger-ui-bundle.js", http.StatusOK)
+	get("/api/swagger/swagger-ui.css", http.StatusOK)
 
 	var spec struct {
 		Paths map[string]json.RawMessage `json:"paths"`
 	}
-	if err := json.Unmarshal(get("/swagger/doc.json", http.StatusOK).Body.Bytes(), &spec); err != nil {
+	if err := json.Unmarshal(get("/api/swagger/doc.json", http.StatusOK).Body.Bytes(), &spec); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := spec.Paths["/api/auth/{token}"]; !ok {
@@ -152,10 +206,14 @@ func TestDocumentUpload(t *testing.T) {
 	}{
 		{"json", jsonMeta, `{"value":1}`, "", 200},
 		{"file", fileMeta, "", "abc", 200},
+		{"missing token", `{"name":"sample"}`, "{}", "", 401},
+		{"malformed metadata", "{", "{}", "", 400},
+		{"invalid mime", `{"name":"sample","token":"test","file":true,"mime":"bad mime"}`, "", "abc", 400},
 		{"null metadata", "null", "{}", "", 400},
 		{"invalid JSON", jsonMeta, "{", "", 400},
 		{"missing file", fileMeta, "", "", 400},
 		{"oversize", fileMeta, "", strings.Repeat("x", (1<<20)+1), 400},
+		{"request too large", fileMeta, "", strings.Repeat("x", 2<<20), 400},
 		{"mixed bodies", fileMeta, "{}", "abc", 400},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -200,6 +258,9 @@ func TestDocumentUpload(t *testing.T) {
 			}
 			if doc.IsFile && doc.JSONBody != nil {
 				t.Fatal("file must have SQL NULL body")
+			}
+			if doc.IsFile && !strings.Contains(rec.Body.String(), `"file":"sample"`) {
+				t.Fatalf("missing uploaded file name in %s", rec.Body)
 			}
 		})
 	}
@@ -252,6 +313,7 @@ func TestDocumentsListQueryParams(t *testing.T) {
 			query, body string
 			status      int
 		}{
+			{"token=abc&limit=2", "", http.StatusOK},
 			{"token=abc&limit=2", "{", http.StatusOK},
 			{"", `{"token":"abc","limit":2}`, http.StatusUnauthorized},
 			{"token=abc", `{"limit":2}`, http.StatusBadRequest},
@@ -262,7 +324,7 @@ func TestDocumentsListQueryParams(t *testing.T) {
 		} {
 			rec := request(handler, method, "/api/docs?"+tc.query, tc.body)
 			if rec.Code != tc.status {
-				t.Errorf("%s %q returned %d, want %d", method, tc.query, rec.Code, tc.status)
+				t.Errorf("%s query %q with body %q returned %d, want %d", method, tc.query, tc.body, rec.Code, tc.status)
 			}
 			if method == http.MethodHead && rec.Body.Len() != 0 {
 				t.Errorf("HEAD %q returned a response body", tc.query)
@@ -275,6 +337,7 @@ func TestListCacheAndDelete(t *testing.T) {
 	id := uuid.New()
 	path := "/api/docs/" + id.String()
 	data := &store{doc: &domains.Document{ID: id, UserID: 1, Grant: []int{2}, JSONBody: []byte("{}"), Mime: "application/json"}}
+	data.account = &domains.User{ID: 1, Login: "owner"}
 	auth := &sessionStore{user: 1}
 	handler := testServer(t, data, auth)
 	const listPath = "/api/docs?token=abc&"
